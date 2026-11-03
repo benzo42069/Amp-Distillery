@@ -1,0 +1,286 @@
+import * as THREE from "./vendor/three.module.min.js";
+
+/* ---------- data ---------- */
+
+const params = new URLSearchParams(location.search);
+let runName = params.get("run");
+const $ = (id) => document.getElementById(id);
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json();
+}
+
+function quality(e) {
+  if (e == null || !isFinite(e)) return ["", ""];
+  if (e < 0.01) return ["excellent", "Excellent"];
+  if (e < 0.05) return ["close", "Very close"];
+  if (e < 0.1) return ["near", "Close"];
+  return ["rough", "Clearly different"];
+}
+const fmtEsr = (v) => (v == null ? "—" : v < 0.001 ? v.toExponential(1) : v.toFixed(4));
+const fmtTime = (s) => (s == null ? "—" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+
+/* ---------- scene ---------- */
+
+const W = 14;            // width of the excerpt in scene units
+const AMP = 2;           // target peak height
+const SPACING = 0.34;    // depth between snapshots
+const MAX = 80;
+
+const canvas = $("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e0d0c);
+scene.fog = new THREE.Fog(0x0e0d0c, 16, 42);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+
+const grid = new THREE.GridHelper(40, 40, 0x2c2926, 0x1d1b19);
+grid.position.set(0, -3.2, -12);
+scene.add(grid);
+
+const world = new THREE.Group();
+scene.add(world);
+
+const GOOD = new THREE.Color(0x5fd0a8), MID = new THREE.Color(0xe3b04b), BAD = new THREE.Color(0xec6a62);
+function esrColor(e) {
+  const lo = Math.log10(0.005), hi = Math.log10(0.5);
+  const t = Math.min(1, Math.max(0, (Math.log10(Math.max(e, 1e-6)) - lo) / (hi - lo)));
+  return t < 0.5 ? new THREE.Color().lerpColors(GOOD, MID, t * 2) : new THREE.Color().lerpColors(MID, BAD, (t - 0.5) * 2);
+}
+
+let scale = 1;
+const xs = (i, n) => (i / (n - 1) - 0.5) * W;
+const clampY = (v) => Math.max(-AMP * 1.8, Math.min(AMP * 1.8, v));
+
+function linePositions(values, z, yOff = 0, s = scale) {
+  const p = new Float32Array(values.length * 3);
+  for (let i = 0; i < values.length; i++) {
+    p[i * 3] = xs(i, values.length);
+    p[i * 3 + 1] = yOff + clampY(values[i] * s);
+    p[i * 3 + 2] = z;
+  }
+  return p;
+}
+
+let targetValues = null, targetGroup = null, residual = null;
+const snaps = []; // {step, esr, line, z}
+
+function buildTarget(t) {
+  targetValues = t.target;
+  const peak = Math.max(...t.target.map(Math.abs), 1e-6);
+  scale = AMP / peak;
+  targetGroup = new THREE.Group();
+  // Bright target line, slightly in front of the newest snapshot.
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(linePositions(t.target, 0.04), 3));
+  targetGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf4efe9 })));
+  // Soft filled area under the target.
+  const n = t.target.length, step = 2, m = Math.floor(n / step);
+  const pos = new Float32Array(m * 2 * 3), idx = [];
+  for (let k = 0; k < m; k++) {
+    const i = k * step, x = xs(i, n), y = clampY(t.target[i] * scale);
+    pos.set([x, 0, 0.03, x, y, 0.03], k * 6);
+    if (k < m - 1) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+  }
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  fg.setIndex(idx);
+  targetGroup.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xf4efe9, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })));
+  // Dry input, small and dim, below everything.
+  const inPeak = Math.max(...t.input.map(Math.abs), 1e-6);
+  const ig = new THREE.BufferGeometry();
+  ig.setAttribute("position", new THREE.BufferAttribute(linePositions(t.input, 0.04, -2.75, 0.4 / inPeak), 3));
+  targetGroup.add(new THREE.Line(ig, new THREE.LineBasicMaterial({ color: 0x6f6a64 })));
+  world.add(targetGroup);
+  // Difference bars between target and the newest snapshot.
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(Math.ceil(n / 4) * 6), 3));
+  residual = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xec6a62, transparent: true, opacity: 0.55 }));
+  world.add(residual);
+  dirty = true;
+  $("tLabel").textContent = t.label === "blend" ? "the amps mixed" : t.label;
+}
+
+function addSnapshot(s) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(linePositions(s.y, 0), 3));
+  const mat = new THREE.LineBasicMaterial({ color: esrColor(s.esr), transparent: true, opacity: 1 });
+  const line = new THREE.Line(g, mat);
+  line.position.z = 0;
+  world.add(line);
+  for (const o of snaps) o.goal -= SPACING;
+  snaps.push({ ...s, line, goal: 0 });
+  dirty = true;
+  while (snaps.length > MAX) {
+    const old = snaps.shift();
+    world.remove(old.line);
+    old.line.geometry.dispose();
+    old.line.material.dispose();
+  }
+  // Residual against the newest output.
+  const p = residual.geometry.attributes.position.array, n = targetValues.length;
+  for (let k = 0, i = 0; i < n; i += 4, k++) {
+    const x = xs(i, n);
+    p.set([x, clampY(targetValues[i] * scale), 0.02, x, clampY(s.y[i] * scale), 0.02], k * 6);
+  }
+  residual.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ---------- camera: drag to orbit, wheel to zoom, gentle sway ---------- */
+
+let az = -0.5, el = 0.3, radius = 21, lastInput = -1e9;
+const look = new THREE.Vector3(0, -0.6, -2.5);
+canvas.addEventListener("pointerdown", (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const sx = e.clientX, sy = e.clientY, a0 = az, e0 = el;
+  const move = (m) => {
+    az = a0 - (m.clientX - sx) * 0.006;
+    el = Math.max(-0.1, Math.min(1.2, e0 + (m.clientY - sy) * 0.005));
+    lastInput = performance.now();
+    dirty = true;
+  };
+  const up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  radius = Math.max(8, Math.min(40, radius * (1 + e.deltaY * 0.001)));
+  lastInput = performance.now();
+  dirty = true;
+}, { passive: false });
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(r.height, 1);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+// Training shares the GPU, so draw only as often as needed: 60 fps while you drag or
+// snapshots slide back, 20 fps for the slow idle sway, nothing when nothing changes.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lastDraw = 0, dirty = true;
+new ResizeObserver(() => (dirty = true)).observe(canvas.parentElement);
+function frame(now) {
+  requestAnimationFrame(frame);
+  const interacting = now - lastInput < 600;
+  const idle = now - lastInput > 4000 && !reduceMotion;
+  const moving = snaps.some((s) => Math.abs(s.goal - s.line.position.z) > 0.002);
+  const interval = interacting || moving ? 1000 / 60 : idle ? 1000 / 20 : Infinity;
+  if (!dirty && now - lastDraw < interval) return;
+  lastDraw = now;
+  dirty = false;
+  const a = az + (idle ? Math.sin(now / 9000) * 0.14 : 0);
+  camera.position.set(look.x + radius * Math.sin(a) * Math.cos(el), look.y + radius * Math.sin(el), look.z + radius * Math.cos(a) * Math.cos(el));
+  camera.lookAt(look);
+  const n = snaps.length;
+  snaps.forEach((s, i) => {
+    s.line.position.z += (s.goal - s.line.position.z) * (reduceMotion ? 1 : 0.12);
+    const age = n - 1 - i;
+    s.line.material.opacity = age === 0 ? 1 : Math.max(0.1, 0.75 * Math.pow(0.965, age));
+  });
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+
+/* ---------- HUD and log ---------- */
+
+let lastStep = -1, haveTarget = false, followLog = true;
+const logEl = $("log");
+logEl.addEventListener("scroll", () => {
+  followLog = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 24;
+});
+
+function renderLog(text) {
+  const frag = document.createDocumentFragment();
+  for (const line of text.split("\n")) {
+    const span = document.createElement("span");
+    if (/\*best|^Done\./.test(line)) span.className = "best";
+    else if (/Traceback|Error|failed|Stopped/.test(line)) span.className = "err";
+    else if (/^\s+(rendered|exported)/.test(line)) span.className = "dim";
+    span.textContent = line + "\n";
+    frag.append(span);
+  }
+  logEl.replaceChildren(frag);
+  if (followLog) logEl.scrollTop = logEl.scrollHeight;
+}
+
+function renderHud(d) {
+  const s = d.summary, p = d.progress || {};
+  document.title = `${s.name}: Distill Monitor`;
+  $("title").replaceChildren(s.name, Object.assign(document.createElement("small"), { textContent: d.recipe ? `${d.recipe.mode} · ${d.recipe.student}` : "" }));
+  const phase = s.live ? p.phase || "starting" : s.phase;
+  $("phase").textContent = { rendering: "Rendering amps", training: "Training", exporting: "Exporting", done: "Finished", stopped: "Stopped", failed: "Failed" }[phase] || phase;
+  $("phase").className = "phase " + (s.live ? "" : s.phase);
+  $("sStep").textContent = p.phase === "training" || p.step ? `${(p.step || 0).toLocaleString()} / ${(p.steps || 0).toLocaleString()}` : p.phase === "rendering" ? `amps ${p.rendered || 0}/${p.teachers || "?"}` : "—";
+  const best = d.report ? d.report.best_mean_val_esr : p.best;
+  $("sBest").textContent = fmtEsr(best);
+  const [bq, bt] = quality(best);
+  $("sBestQ").className = "q " + bq; $("sBestQ").textContent = bt;
+  $("sEta").textContent = s.live && p.phase === "training" ? fmtTime(p.eta) : s.live ? "…" : "—";
+  const frac = p.phase === "rendering" ? (p.rendered || 0) / (p.teachers || 1) * 0.05 : p.steps ? p.step / p.steps : 0;
+  $("bar").style.width = `${Math.round((s.phase === "done" && !s.live ? 1 : frac) * 100)}%`;
+  $("stopBtn").hidden = !(s.live && p.phase === "training");
+  if (!haveTarget) {
+    $("center").textContent = p.phase === "rendering" ? `Running the amps through the sweep (${p.rendered || 0} of ${p.teachers || "?"})…` :
+      s.live ? "Waiting for the first snapshot…" : "This run has no snapshots (it was trained before the monitor existed).";
+  }
+}
+
+async function pickRun() {
+  if (runName) return runName;
+  const j = await getJSON("/api/runs");
+  return j.running || (j.runs[0] && j.runs[0].name) || null;
+}
+
+async function tick() {
+  try {
+    if (!runName) {
+      runName = await pickRun();
+      if (!runName) { $("center").textContent = "No runs yet. Start one from the dashboard."; return; }
+    }
+    const enc = encodeURIComponent(runName);
+    const d = await getJSON(`/api/runs/${enc}`);
+    renderHud(d);
+    renderLog(d.log || "");
+    const sn = await getJSON(`/api/runs/${enc}/snapshots?after=${haveTarget ? lastStep : -1}`);
+    if (!haveTarget && sn.target) { buildTarget(sn.target); haveTarget = true; $("center").textContent = ""; }
+    if (haveTarget) {
+      for (const s of sn.snaps) if (s.step > lastStep) { addSnapshot(s); lastStep = s.step; }
+      const last = snaps[snaps.length - 1];
+      if (last) {
+        $("sSnap").textContent = fmtEsr(last.esr);
+        const [q, t] = quality(last.esr);
+        $("sSnapQ").className = "q " + q; $("sSnapQ").textContent = t;
+      }
+    }
+  } catch (e) {
+    $("center").textContent = "Lost connection to the dashboard. Is it still running?";
+  }
+}
+
+$("stopBtn").addEventListener("click", async () => {
+  $("stopBtn").disabled = true;
+  await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json", "X-Distill": "1" }, body: JSON.stringify({ run: runName }) });
+  setTimeout(() => ($("stopBtn").disabled = false), 4000);
+});
+
+// The pop-out has no browser toolbar, so offer a way back. Closing only works for a window the
+// dashboard opened; a monitor opened directly (bookmark, new tab) goes to the dashboard instead.
+function backToDashboard() {
+  if (window.opener && !window.opener.closed) {
+    window.opener.focus();
+    window.close();
+  }
+  if (!window.closed) location.href = "/";
+}
+$("backBtn").addEventListener("click", backToDashboard);
+addEventListener("keydown", (e) => { if (e.key === "Escape") backToDashboard(); });
+
+tick();
+setInterval(tick, 1500);

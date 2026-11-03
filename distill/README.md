@@ -1,0 +1,123 @@
+# distill — blend several NAM models into one
+
+Pick some of the `.nam` models in this repo, give each a weight, and train **one new
+student model** that produces the blended tone. The output is an ordinary `.nam` file
+that loads in the normal NAM plugin.
+
+This folder is independent of the older `gain/` research code. It reuses one piece from
+the repo: the Rust NAM renderer in `qualification/runner`, which runs the teacher models.
+
+## Two blend modes
+
+| Mode | What the student learns | What you get |
+|---|---|---|
+| `mix` | The teachers run side by side on the same input, each level-matched, then mixed by your weights, like amps in parallel. | One `.nam` of that blend. |
+| `morph` | Every teacher separately, each tagged with a small learned "tone vector". | One `.nam` per teacher, plus a `.nam` for **any** weighted mix of the tone vectors, exportable later without retraining. |
+
+`mix` is predictable: the result aims to sound like the parallel blend. `morph` is the
+experimental one: a 50/50 morph is the network's own in-between tone, not a parallel
+mix, and can sound like neither parent. That is where the unusual tones are.
+
+## Dashboard (the easy way)
+
+1. Install Rust once. It builds the renderer that runs the teacher models:
+   `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+2. Double-click **`Distill Dashboard.command`** in the repo folder. The first launch sets
+   up Python (a few minutes); later launches open in seconds. If macOS blocks it,
+   right-click → Open.
+
+The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
+
+- **Library:** search the 584 models, then click to add them to a blend.
+- **New blend:** set the percentages, choose a size and length, and press **Train**.
+  The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
+  training signal. Under *Advanced* you can point it at your guitar DI for testing.
+- **Runs:** live progress and time left, an error chart, A/B players (target vs. your
+  new model on held-out audio), `.nam` downloads and *Show in Finder*. **Stop and keep
+  best** ends a run early and still exports the best model so far. For finished morph
+  runs, **Make a new blend point** exports any slider mix as a new `.nam`.
+
+**3D monitor:** *Open monitor ↗* on any run, or leave "Open the 3D monitor" ticked
+when you press Train. A pop-out window shows the live training log next to a three.js
+waterfall:
+- The bright line is the target waveform on one short excerpt of the sweep (about 43 ms).
+- Each coloured line is the new model's output on that excerpt, saved every 50 steps.
+  Newer lines sit in front, and the colour moves from red to green as the error falls.
+- Red bars mark the difference that remains.
+
+Drag to orbit, scroll to zoom. The monitor redraws only as often as needed, so it
+competes as little as possible with training for the GPU. three.js 0.170 is bundled
+in `static/vendor/`, so it works offline.
+
+One run trains at a time. Closing the dashboard does not stop a run already training.
+Training uses the M4's GPU (PyTorch "mps") automatically.
+
+## Command line
+
+Everything the dashboard does is also available from the terminal:
+
+```sh
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r distill/requirements.txt
+python -m distill dashboard        # same as the double-click launcher
+```
+
+1. **Find models** and start a recipe:
+
+   ```sh
+   python -m distill list --find "5150"
+   python -m distill list --find "Uberschall" --recipe-out my-blend.json
+   ```
+
+2. **Edit the recipe** (see `examples/two-amp-blend.json`): set `input` to the capture
+   signal WAV, choose `mode`, and set the weights and short labels. Keep the
+   teachers you want and delete the rest.
+
+3. **Train:**
+
+   ```sh
+   python -m distill train my-blend.json
+   ```
+
+   Results go to `runs/<name>/`: the `.nam` file(s), `report.json` (settings, levels,
+   validation scores) and `preview-*.wav` files. The preview files are the teacher target
+   and the student on held-out audio at the same level, so you can A/B them.
+
+4. **Morph runs only:** export more blend points at any time:
+
+   ```sh
+   python -m distill export runs/my-blend --blend 6505=0.3 5150=0.7 --name 5150-70
+   ```
+
+## Inputs
+
+- **`input`: the training signal.** Defaults to the bundled TONE3000 sweep v3
+  (`signals/T3K-sweep-v3.wav`, 190 s, 48 kHz). The teachers were trained on that signal,
+  so they are most accurate on it. 48 kHz is required; other rates are rejected rather
+  than silently resampled.
+- **`validation_input` (optional): your guitar DI.** When it is set, the scores and
+  preview files use real playing that the student never trained on. When it is
+  not set, the last 10% of `input` is held out instead.
+
+## Recipe settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `mix` | `mix` or `morph` (above). |
+| `student` | `standard` | `standard` (13.8k weights), `lite` or `feather`: the NAM trainer's size presets. |
+| `steps` | 12000 | Training steps. ESR in the log should keep falling; raise it if it still is. |
+| `batch`, `segment`, `lr`, `lr_final` | 16, 8192, 0.004, 5e-5 | Optimizer settings. |
+| `normalize_loudness` | true | Level-match teachers before mixing, so weights mean tone proportions, not loudness. |
+| `target_rms_db` | -18 | Level the student is trained to. |
+| `calibrate_input_dbu` | null | Your interface's dBu at full scale. When set, each teacher's input is scaled like the NAM plugin's input calibration. Captures in this repo declare different levels (some −6 dBu, some +19 dBu), which changes how hard each amp is driven. |
+| `exports` | [] | Morph runs: extra blends to write at the end, e.g. `{"name": "half", "weights": [0.5, 0.5]}`. |
+
+## How good is it?
+
+`val ESR` is the error relative to the target (0 is perfect). Rough guide from NAM
+practice: below 0.01 is excellent, 0.01–0.05 is usually hard to tell apart, and above
+0.1 is clearly different. Morph runs share one network between all their teachers, so
+expect higher error than a single model; `standard` is a sensible start for 2–4 teachers.
+
+Every exported `.nam` is automatically re-run through the Rust NAM runtime and
+compared with the trained network. Export fails if they disagree.
