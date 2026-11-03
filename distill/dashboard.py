@@ -320,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         if not p.is_relative_to(STATIC.resolve()) or not p.is_file():
             return self._error("not found", 404)
         types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                 ".html": "text/html; charset=utf-8"}
+                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
         ctype = types.get(p.suffix) or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         self._send(200, p.read_bytes(), ctype)
 

@@ -11,6 +11,10 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k.nodeType ? k : String(k));
   return e;
 };
+const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" });
+// Range fills are drawn from --v (and --fill for per-model colour); keep --v in step with the value.
+const paintRange = (r) => r.style.setProperty("--v", `${((r.value - (r.min || 0)) / ((r.max || 100) - (r.min || 0))) * 100}%`);
+document.addEventListener("input", (e) => { if (e.target.type === "range") paintRange(e.target); });
 const COLORS = ["--t1", "--t2", "--t3", "--t4", "--t5", "--t6", "--t7", "--t8"].map((v) => `var(${v})`);
 
 const S = { library: [], picked: [], runs: [], running: null, selected: null, detail: null, nameTouched: false };
@@ -101,7 +105,7 @@ function renderLibrary() {
       el("button", {
         type: "button", "aria-expanded": String(isOpen),
         onclick: () => { openPacks.has(pack) ? openPacks.delete(pack) : openPacks.add(pack); renderLibrary(); },
-      }, el("span", { class: "chev" }, "›"), el("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, pack), el("span", { class: "n" }, items.length)),
+      }, el("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, pack), el("span", { class: "n" }, items.length), icon("chevron")),
     );
     const box = el("div", { class: "pack-items" });
     if (isOpen) {
@@ -110,8 +114,8 @@ function renderLibrary() {
         box.append(el("button", {
           type: "button", class: "model" + (on ? " picked" : ""), title: `${r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
           onclick: () => togglePick(r),
-        }, el("span", { class: "add" }, on ? "✓" : "+"), el("span", { class: "nm" }, r.file),
-           el("span", { class: "tag" }, r.gear_type === "amp_cab" ? "+cab" : "")));
+        }, el("span", { class: "nm" }, r.file),
+           el("span", { class: "tag" }, r.gear_type === "amp_cab" ? "+cab" : ""), icon(on ? "check" : "add")));
       }
     }
     wrap.append(box);
@@ -164,13 +168,14 @@ function renderBlend() {
       oninput: (e) => { p.label = e.target.value; p.auto = false; autoName(); validate(); },
     });
     const slider = el("input", {
-      type: "range", min: "0", max: "100", value: String(p.weight), "aria-label": `Weight for ${p.label}`,
+      type: "range", min: "0", max: "100", value: String(p.weight), "aria-label": `Weight for ${p.label}`, style: `--fill:${color}`,
       oninput: (e) => { p.weight = +e.target.value; renderBar(); updatePcts(); validate(); },
     });
+    paintRange(slider);
     list.append(el("div", { class: "blend-row" },
-      el("span", { class: "dot", style: `background:${color}` }), label,
+      el("span", { class: "dot", style: `background:${color};color:${color}` }), label,
       el("span", { class: "file", title: p.path }, p.path), slider, pct,
-      el("button", { type: "button", class: "rm", "aria-label": `Remove ${p.label}`, onclick: () => togglePick(p) }, "×")));
+      el("button", { type: "button", class: "rm", "aria-label": `Remove ${p.label}`, onclick: () => togglePick(p) }, icon("remove"))));
   });
   renderBar();
   autoName();
@@ -249,6 +254,9 @@ async function refreshRuns() {
     S.runs = j.runs;
     S.running = j.running;
   } catch { return; }
+  // Pick the newest run before drawing the list, so it is highlighted on the first draw.
+  const pickFirst = !S.selected && S.runs.length > 0;
+  if (pickFirst) S.selected = S.runs[0].name;
   const list = $("#runList");
   list.replaceChildren();
   if (!S.runs.length) list.append(el("div", { class: "empty" }, "No runs yet."));
@@ -262,7 +270,7 @@ async function refreshRuns() {
        el("span", { class: "rm2" }, el("span", {}, `${r.mode || ""} · ${r.teachers.length} model${r.teachers.length === 1 ? "" : "s"}`),
          el("span", { class: "pill " + cls }, text))));
   }
-  if (!S.selected && S.runs.length) { S.selected = S.runs[0].name; refreshDetail(); }
+  if (pickFirst) refreshDetail();
   if (S.picked.length) autoName();
   validate();
 }
@@ -290,12 +298,12 @@ function renderDetail(d, keepBlender) {
     el("div", {}, el("h3", {}, s.name),
       el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${recipe.student || "standard"} · ${labels.join(", ")}`)));
   const btns = el("div", { class: "files" });
-  btns.append(el("button", { type: "button", class: "ghost", onclick: () => openMonitor(s.name) }, "Open monitor ↗"));
+  btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
   if (s.live && p.phase === "training") {
-    btns.append(el("button", { type: "button", class: "ghost", onclick: () => stop(false) }, "Stop and keep best"));
+    btns.append(el("button", { type: "button", class: "ghost", onclick: () => stop(false) }, icon("stop"), "Stop and keep best"));
   }
-  if (s.live) btns.append(el("button", { type: "button", class: "ghost danger", onclick: () => stop(true) }, "Cancel"));
-  if (!s.live) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, "Show in Finder"));
+  if (s.live) btns.append(el("button", { type: "button", class: "ghost danger", onclick: () => stop(true) }, icon("cancel"), "Cancel"));
+  if (!s.live) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, icon("folder"), "Show in Finder"));
   head.append(btns);
   kids.push(head);
 
@@ -348,7 +356,7 @@ function renderDetail(d, keepBlender) {
     const url = (f) => `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
     const listen = el("div", { class: "listen" });
     if (wavs.has("preview-input.wav")) {
-      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), el("audio", { controls: true, preload: "none", src: url("preview-input.wav") }), el("span")));
+      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed"), el("span")));
     }
     const names = recipe.mode === "morph" ? labels : ["blend"];
     for (const n of names) {
@@ -357,17 +365,17 @@ function renderDetail(d, keepBlender) {
       if (!wavs.has(t)) continue;
       listen.append(el("div", { class: "ab" },
         el("span", { class: "lab" }, recipe.mode === "morph" ? n : "Blend"),
-        el("div", {}, el("div", { class: "cap" }, recipe.mode === "morph" ? "Original model" : "Target (the amps mixed)"), el("audio", { controls: true, preload: "none", src: url(t) })),
-        el("div", {}, el("div", { class: "cap" }, "Your new model"), el("audio", { controls: true, preload: "none", src: url(st) }))));
+        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target"),
+        player(url(st), "B · New model", true)));
     }
-    kids.push(el("div", {}, el("h4", {}, "Listen (same level, held-out audio)"), listen));
+    kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"), listen));
   }
 
   // Downloads
   const nams = d.files.filter((f) => f.endsWith(".nam"));
   if (nams.length) {
     kids.push(el("div", {}, el("h4", {}, "Download .nam"),
-      el("div", { class: "files" }, nams.map((f) => el("a", { href: `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`, download: f }, f)))));
+      el("div", { class: "files" }, nams.map((f) => el("a", { href: `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`, download: f }, icon("download"), f)))));
   }
 
   // Morph blender
@@ -375,13 +383,57 @@ function renderDetail(d, keepBlender) {
 
   // Log
   if (d.log) {
-    kids.push(el("details", { open: s.phase === "failed" ? true : undefined }, el("summary", { class: "explain", style: "cursor:pointer" }, "Log"), el("pre", { class: "log" }, d.log)));
+    kids.push(el("details", { open: s.phase === "failed" ? true : undefined }, el("summary", { class: "explain", style: "cursor:pointer" }, icon("log"), "Log"), el("pre", { class: "log" }, d.log)));
   }
+  stopPlayers();
   box.replaceChildren(...kids);
+  box.querySelectorAll("input[type=range]").forEach(paintRange);
+}
+
+/* Glass A/B players. Starting one pauses the others, so A/B switching is one tap. */
+const players = new Set();
+function stopPlayers() { for (const a of players) a.pause(); players.clear(); }
+const fmtT = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
+function player(src, cap, isB) {
+  const audio = new Audio();
+  audio.preload = "none";
+  audio.src = src;
+  players.add(audio);
+  const ic = icon("play");
+  const fill = el("div");
+  const time = el("span", { class: "t" }, "0:00");
+  const btn = el("button", {
+    type: "button", class: "pb", "aria-label": `Play ${cap}`,
+    onclick: () => {
+      if (audio.paused) { for (const a of players) if (a !== audio) a.pause(); audio.play().catch(() => {}); }
+      else audio.pause();
+    },
+  }, ic);
+  const sync = () => {
+    ic.className = `i i-${audio.paused ? "play" : "pause"}`;
+    btn.setAttribute("aria-label", `${audio.paused ? "Play" : "Pause"} ${cap}`);
+  };
+  audio.addEventListener("play", sync);
+  audio.addEventListener("pause", sync);
+  audio.addEventListener("ended", () => { audio.currentTime = 0; sync(); });
+  audio.addEventListener("timeupdate", () => {
+    fill.style.width = audio.duration ? `${(100 * audio.currentTime) / audio.duration}%` : "0";
+    time.textContent = fmtT(audio.currentTime);
+  });
+  const scrub = el("div", {
+    class: "scrub", "aria-hidden": "true",
+    onclick: (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const go = () => { audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; };
+      if (audio.duration) go(); else { audio.addEventListener("loadedmetadata", go, { once: true }); audio.load(); }
+    },
+  }, fill);
+  return el("div", { class: "player" + (isB ? " b" : "") }, btn, el("div", { class: "pm" }, el("span", { class: "cap" }, cap), scrub), time);
 }
 
 function chart(log, steps, labels, mode) {
-  const W = 640, H = 190, L = 44, R = 12, T = 10, B = 24;
+  // Narrow screens get a narrower drawing, so its labels stay readable when scaled to fit.
+  const W = matchMedia("(max-width: 900px)").matches ? 360 : 640, H = 190, L = 44, R = 12, T = 10, B = 24;
   const series = mode === "morph" && log[0].val_esr.length > 1
     ? log[0].val_esr.map((_, i) => ({ name: labels[i], pts: log.map((r) => [r.step, r.val_esr[i]]) }))
     : [{ name: "blend", pts: log.map((r) => [r.step, r.val_esr.reduce((a, b) => a + b, 0) / r.val_esr.length]) }];
@@ -403,6 +455,16 @@ function chart(log, steps, labels, mode) {
     svg.append(e);
     return e;
   };
+  const defs = add("defs", {});
+  const grad = document.createElementNS(NS, "linearGradient");
+  for (const [k, v] of Object.entries({ id: "chartFill", x1: 0, y1: 0, x2: 0, y2: 1 })) grad.setAttribute(k, v);
+  for (const [o, op] of [[0, 0.32], [1, 0]]) {
+    const st = document.createElementNS(NS, "stop");
+    st.setAttribute("offset", o); st.setAttribute("stop-color", "var(--chart)"); st.setAttribute("stop-opacity", op);
+    st.style.stopColor = "var(--chart)";
+    grad.append(st);
+  }
+  defs.append(grad);
   for (let e = Math.ceil(lo); e <= Math.floor(hi); e++) {
     const v = 10 ** e;
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" });
@@ -418,8 +480,13 @@ function chart(log, steps, labels, mode) {
   add("text", { x: W - R, y: H - 6, "text-anchor": "end" }, `${Number(steps).toLocaleString()} steps`);
   series.forEach((s, i) => {
     const color = series.length > 1 ? COLORS[i % COLORS.length] : "var(--chart)";
-    add("path", { d: s.pts.map((p, j) => `${j ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(""), class: "ln", stroke: color });
-    for (const p of s.pts) add("circle", { cx: x(p[0]), cy: y(p[1]), r: 2.5, fill: color });
+    const d = s.pts.map((p, j) => `${j ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+    const last = s.pts[s.pts.length - 1];
+    if (series.length === 1 && s.pts.length > 1) {
+      add("path", { d: `${d}L${x(last[0]).toFixed(1)},${H - B}L${x(s.pts[0][0]).toFixed(1)},${H - B}Z`, fill: "url(#chartFill)" });
+    }
+    add("path", { d, class: "ln", stroke: color });
+    add("circle", { cx: x(last[0]), cy: y(last[1]), r: 4.5, fill: color, stroke: "var(--bg)", "stroke-width": 2 });
   });
   return svg;
 }
@@ -443,7 +510,7 @@ function blender(labels, keep) {
     const pct = el("span", { class: "pct" });
     pcts.push(pct);
     box.append(el("div", { class: "row" }, el("span", {}, l),
-      el("input", { type: "range", min: "0", max: "100", value: String(vals[i]), "aria-label": `Amount of ${l}`, oninput: (e) => { vals[i] = +e.target.value; update(); } }), pct));
+      el("input", { type: "range", min: "0", max: "100", value: String(vals[i]), "aria-label": `Amount of ${l}`, style: `--fill:${COLORS[i % COLORS.length]}`, oninput: (e) => { vals[i] = +e.target.value; update(); } }), pct));
   });
   update();
   const name = el("input", { type: "text", maxlength: "32", placeholder: "blend name", value: keep ? keep.name : "" });

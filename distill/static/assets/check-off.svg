@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="20"
+   height="20"
+   viewBox="0 0 20 20"
+   version="1.1"
+   id="svg9"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <title
+     id="title2">Checkbox, off</title>
+  <defs
+     id="defs5" />
+  <g
+     id="layer1">
+    <rect
+       id="kbox"
+       x=".75"
+       y=".75"
+       width="18.5"
+       height="18.5"
+       rx="5.5"
+       fill="#000"
+       fill-opacity=".3"
+       stroke="#fff"
+       stroke-opacity=".32"
+       stroke-width="1.2" />
+  </g>
+</svg>

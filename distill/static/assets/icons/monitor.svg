@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="24"
+   height="24"
+   viewBox="0 0 24 24"
+   version="1.1"
+   id="svg13"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <title
+     id="title2">Icon: monitor</title>
+  <defs
+     id="defs5" />
+  <g
+     id="layer1">
+    <g
+       id="icon-monitor"
+       fill="none"
+       stroke="#000"
+       stroke-width="1.75"
+       stroke-linecap="round"
+       stroke-linejoin="round">
+      <path
+         d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"
+         id="path7" />
+      <path
+         d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"
+         id="path9" />
+    </g>
+  </g>
+</svg>

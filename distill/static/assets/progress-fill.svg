@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="40"
+   height="6"
+   viewBox="0 0 40 6"
+   version="1.1"
+   id="svg14"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <title
+     id="title2">Progress fill (9-slice: 3)</title>
+  <defs
+     id="defs10">
+    <linearGradient
+       id="ff"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#8ce9ff"
+         id="stop5" />
+      <stop
+         offset="1"
+         stop-color="#6fe3ff"
+         id="stop7" />
+    </linearGradient>
+  </defs>
+  <g
+     id="layer1">
+    <rect
+       id="pfill"
+       width="40"
+       height="6"
+       rx="3"
+       fill="url(#ff)" />
+  </g>
+</svg>

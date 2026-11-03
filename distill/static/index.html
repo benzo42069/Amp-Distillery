@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06090c">
 <title>Distill</title>
 <link rel="stylesheet" href="/static/styles.css">
 </head>
@@ -11,16 +12,16 @@
   <!-- Library -->
   <section class="panel library" aria-label="Model library">
     <div class="panel-head">
-      <h2>Library</h2>
+      <h2><span class="i i-wave" aria-hidden="true"></span>Library</h2>
       <span class="count" id="libCount"></span>
     </div>
     <div class="lib-controls">
-      <input id="search" type="search" placeholder="Search amps, packs, settings…" autocomplete="off">
-      <select id="gearFilter" aria-label="Filter by type">
+      <label class="search"><span class="i i-search" aria-hidden="true"></span><input id="search" type="search" placeholder="Search amps, packs, settings…" autocomplete="off" aria-label="Search models"></label>
+      <span class="select"><select id="gearFilter" aria-label="Filter by type">
         <option value="">All types</option>
         <option value="amp">Amp only</option>
         <option value="amp_cab">Amp + cab</option>
-      </select>
+      </select></span>
     </div>
     <div id="libList" class="lib-list"></div>
   </section>
@@ -29,7 +30,7 @@
     <!-- Blend builder -->
     <section class="panel builder" aria-label="New blend">
       <div class="panel-head">
-        <h2>New blend</h2>
+        <h2><span class="i i-blend" aria-hidden="true"></span>New blend</h2>
         <span class="hint" id="pickHint">Click models in the library to add them</span>
       </div>
 
@@ -42,19 +43,19 @@
         <div class="field-row">
           <div class="field">
             <label for="student">Model size</label>
-            <select id="student">
+            <span class="select"><select id="student">
               <option value="standard">Standard (recommended)</option>
               <option value="lite">Lite</option>
               <option value="feather">Feather</option>
-            </select>
+            </select></span>
           </div>
           <div class="field">
             <label for="steps">Training length</label>
-            <select id="steps">
+            <span class="select"><select id="steps">
               <option value="2000">Quick test: 2,000 steps</option>
               <option value="12000" selected>Normal: 12,000 steps</option>
               <option value="30000">Long: 30,000 steps</option>
-            </select>
+            </select></span>
           </div>
           <div class="field grow">
             <label for="runName">Name</label>
@@ -62,7 +63,7 @@
           </div>
         </div>
         <details class="advanced">
-          <summary>Advanced</summary>
+          <summary>Advanced<span class="i i-chevron" aria-hidden="true"></span></summary>
           <div class="field">
             <label for="input">Training signal</label>
             <input id="input" type="text" placeholder="">
@@ -90,7 +91,7 @@
 
     <!-- Runs -->
     <section class="panel runs" aria-label="Runs">
-      <div class="panel-head"><h2>Runs</h2></div>
+      <div class="panel-head"><h2><span class="i i-monitor" aria-hidden="true"></span>Runs</h2></div>
       <div class="runs-body">
         <div id="runList" class="run-list"></div>
         <div id="runDetail" class="run-detail">

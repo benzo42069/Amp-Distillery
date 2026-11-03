@@ -37,17 +37,23 @@ The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
   best** ends a run early and still exports the best model so far. For finished morph
   runs, **Make a new blend point** exports any slider mix as a new `.nam`.
 
-**3D monitor:** *Open monitor ↗* on any run, or leave "Open the 3D monitor" ticked
-when you press Train. A pop-out window shows the live training log next to a three.js
-waterfall:
-- The bright line is the target waveform on one short excerpt of the sweep (about 43 ms).
+**3D monitor:** *Open monitor* on any run, or leave "Open the 3D monitor" ticked
+when you press Train. A pop-out window shows a three.js waterfall with the live numbers
+floating across the top:
+- The bright ribbon is the target waveform on one short excerpt of the sweep (about 43 ms).
 - Each coloured line is the new model's output on that excerpt, saved every 50 steps.
   Newer lines sit in front, and the colour moves from red to green as the error falls.
-- Red bars mark the difference that remains.
+- Red marks show the difference that remains, on the waveform and as bars on the floor.
+- **Log** opens the training log in a drawer; Escape closes it, and Escape again (or
+  **Dashboard**) goes back to the dashboard.
 
 Drag to orbit, scroll to zoom. The monitor redraws only as often as needed, so it
 competes as little as possible with training for the GPU. three.js 0.170 is bundled
 in `static/vendor/`, so it works offline.
+
+**Look:** the dashboard and monitor use the dark Graphite Ice style, set in the bundled Geist
+fonts. Its glass panels, buttons, icons and backdrop are Inkscape drawings in `ui-kit/`; see
+`ui-kit/README.md` to edit them.
 
 One run trains at a time. Closing the dashboard does not stop a run already training.
 Training uses the M4's GPU (PyTorch "mps") automatically.

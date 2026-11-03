@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="64" height="64" viewBox="0 0 64 64" version="1.1" inkscape:version="1.2.2" sodipodi:docname="glass-chip-selected.svg">
+<title>Glass chip, selected (9-slice: 12)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs>
+<linearGradient id="sbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.07"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0.02"/></linearGradient>
+<linearGradient id="sedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.6"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
+ <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.7"/></linearGradient></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Glass chip selected">
+<rect id="stint" inkscape:label="tint" x="0" y="0" width="64" height="64" rx="10" fill="#1b2e36" fill-opacity="0.8"/>
+<rect id="sbodyfill" inkscape:label="body" x="0" y="0" width="64" height="64" rx="10" fill="url(#sbody)"/>
+<rect id="swash" inkscape:label="accent wash" width="64" height="64" rx="10" fill="#6fe3ff" fill-opacity=".07"/>
+<rect id="sline" inkscape:label="accent edge" x=".5" y=".5" width="63" height="63" rx="9.5" fill="none" stroke="#6fe3ff" stroke-opacity=".45"/>
+<rect id="sedgerect" inkscape:label="edge light" x="0.6" y="0.6" width="62.8" height="62.8" rx="9.4" fill="none" stroke="url(#sedge)" stroke-width="1.2"/>
+</g>
+</svg>
