@@ -111,6 +111,17 @@ python -m distill dashboard        # same as the double-click launcher
 | `target_rms_db` | -18 | Level the student is trained to. |
 | `calibrate_input_dbu` | null | Your interface's dBu at full scale. When set, each teacher's input is scaled like the NAM plugin's input calibration. Captures in this repo declare different levels (some −6 dBu, some +19 dBu), which changes how hard each amp is driven. |
 | `exports` | [] | Morph runs: extra blends to write at the end, e.g. `{"name": "half", "weights": [0.5, 0.5]}`. |
+| `align` | true | Mix runs: line the amps up in time and polarity before mixing (delays only, up to 5 ms), so they do not partly cancel. The log prints each amp's delay. |
+| `crossovers` | `[300, 2000]` | Mix runs with tone bands: crossover frequencies in Hz, giving Low / Mid / High. |
+
+Per teacher, besides `path`, `label` and `weight`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `drive_db` | 0 | Push this amp harder (positive) or back it off (negative) before mixing, like its input knob. Up to ±24 dB. |
+| `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High. Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. |
+
+The dashboard accepts up to 5 models per blend.
 
 ## How good is it?
 

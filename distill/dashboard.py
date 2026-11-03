@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import teachers as T
+from .shaping import DEFAULT_CROSSOVERS, MAX_DRIVE_DB
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -30,6 +31,8 @@ SIGNALS = HERE / "signals"
 RUNS = T.REPO / "runs"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
+MAX_TEACHERS = 5
+N_BANDS = len(DEFAULT_CROSSOVERS) + 1  # Low / Mid / High
 
 
 class State:
@@ -148,6 +151,8 @@ def start_training(body: dict) -> dict:
     teachers = body.get("teachers") or []
     if not teachers:
         raise ValueError("Add at least one model.")
+    if len(teachers) > MAX_TEACHERS:
+        raise ValueError(f"A blend can use up to {MAX_TEACHERS} models.")
     if body.get("mode") == "morph" and len(teachers) < 2:
         raise ValueError("Morph needs at least two models.")
     known = {r["path"] for r in STATE.library_rows()}
@@ -163,9 +168,25 @@ def start_training(body: dict) -> dict:
         w = float(t.get("weight", 1))
         if not 0 <= w <= 1000:
             raise ValueError("weights must be between 0 and 1000")
-        clean.append(dict(path=t["path"], label=label, weight=w))
+        entry = dict(path=t["path"], label=label, weight=w)
+        drive = float(t.get("drive_db", 0))
+        if not -MAX_DRIVE_DB <= drive <= MAX_DRIVE_DB:
+            raise ValueError(f"Drive must be within ±{MAX_DRIVE_DB:g} dB.")
+        if drive:
+            entry["drive_db"] = drive
+        bands = t.get("band_weights")
+        if bands is not None:
+            if (not isinstance(bands, list) or len(bands) != N_BANDS
+                    or not all(isinstance(v, (int, float)) and 0 <= v <= 1000 for v in bands)):
+                raise ValueError(f"Tone bands need {N_BANDS} values between 0 and 1000.")
+            entry["band_weights"] = [float(v) for v in bands]
+        clean.append(entry)
     if body.get("mode") != "morph" and sum(t["weight"] for t in clean) <= 0:
         raise ValueError("At least one weight must be above zero.")
+    if any("band_weights" in t for t in clean):
+        shares = [t.get("band_weights") or [t["weight"]] * N_BANDS for t in clean]
+        if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
+            raise ValueError("Every tone band needs at least one model above zero.")
     recipe = dict(name=name, mode="morph" if body.get("mode") == "morph" else "mix",
                   student=body.get("student") if body.get("student") in ("standard", "lite", "feather") else "standard",
                   steps=int(min(max(int(body.get("steps", 12000)), 100), 200000)),
