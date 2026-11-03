@@ -158,7 +158,7 @@ button.ghost.accent, button.ghost.accent .i { color: var(--accent); }
 button.ghost.danger, button.ghost.danger .i { color: var(--bad); }
 button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
 
-.msg { color: var(--muted); font-size: 13px; }
+.msg { color: var(--muted); font-size: 13px; text-wrap: balance; }
 .msg.err { color: var(--bad); }
 .msg.wait { color: var(--amber); }
 .msg.ok { color: var(--good); }
@@ -227,7 +227,7 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 
 /* ---------- runs ---------- */
 .runs-body { display: grid; grid-template-columns: minmax(200px, 270px) 1fr; gap: 22px; }
-.run-list { display: grid; gap: 8px; align-content: start; }
+.run-list { display: grid; gap: 8px; align-content: start; position: relative; }
 .run-item {
   text-align: left; background: none; border: 0; border-radius: 10px; padding: 11px 14px 11px 16px; cursor: pointer;
   display: grid; gap: 3px;
@@ -282,6 +282,7 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 .ab .lab { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .player .prow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.player .cap { flex: 1 1 auto; min-width: 6ch; }
 .player { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; border-radius: 12px; padding: 10px 14px 10px 10px; min-width: 0; }
 .player .pb {
   width: 44px; height: 44px; border-radius: 10px; border: 0; cursor: pointer; display: grid; place-items: center;
@@ -328,7 +329,10 @@ pre.log {
   .field-row { grid-template-columns: 1fr 1fr; }
   .field.grow { grid-column: 1 / -1; }
   .runs-body { grid-template-columns: 1fr; gap: 18px; }
-  .run-list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); overflow-x: auto; padding-bottom: 4px; }
+  .run-list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); overflow-x: auto; padding-bottom: 4px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+  /* Names that differ only at the end ("... Clean - DI") wrap to two lines instead of losing it. */
+  .model .nm { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
   .blend-row { grid-template-columns: 10px minmax(150px, 200px) 1fr 44px 32px; }
   .blend-row .file { display: none; }
 }
@@ -355,7 +359,7 @@ pre.log {
   .blend-row .pct { grid-column: 3; grid-row: 1; }
   .blend-row .rm { grid-column: 4; grid-row: 1; }
   .blend-row input[type=range] { grid-column: 1 / 5; grid-row: 2; }
-  .ab { grid-template-columns: 1fr; }
+  .ab, .ab.single { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) { #pickHint { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

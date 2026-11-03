@@ -301,9 +301,13 @@ async function refreshRuns() {
       list.append(btn);
       if (focused === r.name) btn.focus({ preventScroll: true });
     }
+    // Keep the selected run in view inside the list (vertical on phones, horizontal at laptop
+    // widths) by scrolling only the list, never the page.
     const sel = list.querySelector(".run-item.sel");
-    if (sel && (sel.offsetTop < list.scrollTop || sel.offsetTop + sel.offsetHeight > list.scrollTop + list.clientHeight)) {
-      list.scrollTop = sel.offsetTop - 8;
+    if (sel) {
+      const a = sel.getBoundingClientRect(), b = list.getBoundingClientRect();
+      if (a.top < b.top || a.bottom > b.bottom) list.scrollTop += a.top - b.top - 8;
+      if (a.left < b.left || a.right > b.right) list.scrollLeft += a.left - b.left - 8;
     }
   }
   if (pickFirst) refreshDetail();
