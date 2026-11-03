@@ -1,0 +1,25 @@
+[package]
+name = "nam-qualification"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nam-rs = { path = "../pinned-core" }
+serde_json = "1"
+
+[dev-dependencies]
+assert_no_alloc = "1.1"
+
+[[test]]
+name = "upstream_parity"
+path = "../pinned-core/tests/parity.rs"
+
+[[test]]
+name = "upstream_rt_safety"
+path = "../pinned-core/tests/rt_safety.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]

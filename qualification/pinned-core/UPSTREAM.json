@@ -1,0 +1,41 @@
+{
+  "package": "nam-rs",
+  "version": "0.3.0",
+  "registry_checksum": "3408b0fceb250101c1a3206ea55af39960ba75c428ab765d01a13d3169e70e36",
+  "repository": "https://github.com/OpenSauce/nam-rs",
+  "modified_runtime_files": [
+    "src/wavenet/conv.rs"
+  ],
+  "original_files_sha256": {
+    "Cargo.toml": "cb6c05955d6f6a771cc8596cea258fee8f0bb0a36dc75877cbb45ef692fdcfc3",
+    "LICENSE": "5f6f9f0c4a5ceddef09a29a3920283cf03270cbd8e9704c834e4936c6c4ab53a",
+    "NOTICE": "3d0e05084da18b5dff3783a7964b6c7bd55bc33aa1559e6cd1aeba8b5659c500",
+    "README.md": "490eadccc8bc408aa7a86e4ec3eee0c4b8482efe3fedb87085847c9eba5354e2",
+    ".gitignore": "34f57146864d75f59e1dded460e29bb41caf5dab1431a55e548b07569571e692",
+    ".cargo_vcs_info.json": "7e9254d829234d20814ed7525868e13f273f347f0437203e54cf3fc08b1ad65f",
+    "Cargo.toml.orig": "1bc55c1d01eaaf9853c32dc996c5192c0237da8e6d2b07ca0f91f15a7b1329e0",
+    "examples/run_model.rs": "c2d2e28110e64fabc79c41f334bb38714f703916315be96b106434eadf79fe33",
+    "examples/streaming.rs": "5e9e0c7113e94ba7d00d1e5c89a3c66db877a3ea10f04ad2814ba374583277f3",
+    "benches/process_buffer.rs": "89b2c2bb5e315a3058a21160f5ca2c0a353cd138bfa9956dc35f3728f76a327a",
+    "src/wavenet.rs": "392f2770f4a4bc2f210409236fe4e0cc044bfdedd8fa29a38609e4478d8aea51",
+    "src/error.rs": "55729d67f35d780a272153af89308836f86cf1277dcbced75e0549d4eb6c5443",
+    "src/lib.rs": "9a0a0b508a95863da75d9a1310ee865939848b401838bca488038c2335a91423",
+    "src/model_runtime.rs": "4f7c3ce0b3c3240a2720036d3973289337e160d07deb757dea4003b05d4e5050",
+    "src/lstm.rs": "7304828d3a1609736ddbb9c659a97d0ef650edf10fedbff35afc85797b4d8347",
+    "src/reader.rs": "be69e614652bc74629f272aa8606c42c932a8abe3d097f7d181e17e1cfc60aab",
+    "src/model.rs": "1410e3941b0191f9bede90433de5d47b6fd106275094605450ece24debef0646",
+    "src/wavenet/gating.rs": "d6a64217349fe7b42cf2d7857947c4734e32908551a3c3e9acf0439af6efe0b5",
+    "src/wavenet/film.rs": "2d323bd6dd8208bf1def3d98397a57e60396de42ab059e2fc3c9ef12ceab6881",
+    "src/wavenet/conv.rs": "83a5f9524aaaf7288f74beeaa07b10d52da32ec17de2bc46b9518a6d3e4bc315",
+    "src/wavenet/array.rs": "a1e446087df9130b64e72ccbef61633745a69e7ae2db7e14db4afab51a5a4d7b",
+    "src/wavenet/head.rs": "505e823b2adc78b6b44b21d0c7feae59bbfd160aa7b0c189c6b21a4be84bfdc9",
+    "src/wavenet/layer.rs": "9c9fe94aa367864b2f1298fca4b8182995127435cf11cc562a5b5b1925afb336",
+    "src/wavenet/activation.rs": "0cfb2e57c7c62ae7e66687af0da32f45e87ab96d2010839baeed08ce1dd0b0dc",
+    "src/lstm/cell.rs": "39cf683420f896bd616abd78f65a103b7811e659255b8d40eedf57b304b019b3"
+  },
+  "upstream_git_commit": "b8226ed728a074329a0c3e785ff18871bec49471",
+  "omitted_registry_bookkeeping": [
+    ".gitignore",
+    ".cargo_vcs_info.json"
+  ]
+}
