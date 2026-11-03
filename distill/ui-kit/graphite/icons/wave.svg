@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="24" height="24" viewBox="0 0 24 24" version="1.1" inkscape:version="1.2.2" sodipodi:docname="wave.svg">
+<title>Icon: wave</title>
+<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Icon">
+<g id="icon-wave" inkscape:label="wave" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2.5l2-6 3 12 3-15 3 13 2-4H21"/></g>
+</g>
+</svg>

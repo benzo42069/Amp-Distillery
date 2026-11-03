@@ -28,7 +28,7 @@ mix, and can sound like neither parent. That is where the unusual tones are.
 
 The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
 
-- **Library:** search the 584 models, then click to add them to a blend.
+- **Library:** search the 584 models, then click to add them to a blend (up to 8 per blend).
 - **New blend:** set the percentages, choose a size and length, and press **Train**.
   The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
   training signal. Under *Advanced* you can point it at your guitar DI for testing.
@@ -37,17 +37,43 @@ The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
   best** ends a run early and still exports the best model so far. For finished morph
   runs, **Make a new blend point** exports any slider mix as a new `.nam`.
 
-**3D monitor:** *Open monitor ↗* on any run, or leave "Open the 3D monitor" ticked
-when you press Train. A pop-out window shows the live training log next to a three.js
-waterfall:
-- The bright line is the target waveform on one short excerpt of the sweep (about 43 ms).
+**3D monitor:** *Open monitor* on any run, or leave "Open the 3D monitor" ticked
+when you press Train. A pop-out window shows a three.js waterfall with the live numbers
+floating across the top:
+- The bright ribbon is the target waveform on one short excerpt of the sweep (about 43 ms).
 - Each coloured line is the new model's output on that excerpt, saved every 50 steps.
   Newer lines sit in front, and the colour moves from red to green as the error falls.
-- Red bars mark the difference that remains.
+- Red marks show the difference that remains, on the waveform and as bars on the floor.
+- For Mix runs, the teachers sit on an arc above the waterfall, each drawn as its own
+  waveform on the same excerpt. A stream of light runs from each teacher into the target,
+  brighter as the model picks that amp up. The panel on the right shows how much of each
+  teacher the model's output currently contains, against the blend's goal, and a radar
+  whose shape grows toward the goal shape. "Not from any teacher" is what no mix of the
+  teachers explains. (These shares are a best-fit reading of the output; similar-sounding
+  amps can trade a little share early in training. Amps marked ≈ sound like a mix of the
+  others on this excerpt, so their shares can't be told apart and are approximate.)
+- **Neurons view** (Mix runs; the default, switch with *Neurons / Waveform*): the student's
+  neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather) form two
+  slowly spinning shells, one per block of layers, around a core ring that shows the
+  target (white) and the model's current output. The teachers orbit outside. Every 50 steps
+  training splits the output into each neuron's exact contribution and checks it:
+  - **helping** (the output would be worse without it): tinted toward the teacher its
+    contribution most resembles, threaded to that teacher, sized by how much it adds;
+  - **hurting** (the output would match better without it right now): turns red, lets go and
+    falls out of the sphere, and floats back if it starts helping again;
+  - **quiet**: small and grey.
+  Nothing is pruned; this only shows what each neuron is doing. Neurons work as a team, so one
+  that hurts on its own can still be part of a fix that is forming.
+- **Log** opens the training log in a drawer; Escape closes it, and Escape again (or
+  **Dashboard**) goes back to the dashboard.
 
 Drag to orbit, scroll to zoom. The monitor redraws only as often as needed, so it
 competes as little as possible with training for the GPU. three.js 0.170 is bundled
 in `static/vendor/`, so it works offline.
+
+**Look:** the dashboard and monitor use the dark Graphite Ice style, set in the bundled Geist
+fonts. Its glass panels, buttons, icons and backdrop are Inkscape drawings in `ui-kit/`; see
+`ui-kit/README.md` to edit them.
 
 One run trains at a time. Closing the dashboard does not stop a run already training.
 Training uses the M4's GPU (PyTorch "mps") automatically.
@@ -120,8 +146,6 @@ Per teacher, besides `path`, `label` and `weight`:
 |---|---|---|
 | `drive_db` | 0 | Push this amp harder (positive) or back it off (negative) before mixing, like its input knob. Up to ±24 dB. |
 | `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High. Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. |
-
-The dashboard accepts up to 5 models per blend.
 
 ## How good is it?
 

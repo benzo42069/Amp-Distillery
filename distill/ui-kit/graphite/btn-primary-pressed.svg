@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="80" height="40" viewBox="0 0 80 40" version="1.1" inkscape:version="1.2.2" sodipodi:docname="btn-primary-pressed.svg">
+<title>Primary button, pressed (9-slice: 12)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="pf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fc3db"/><stop offset="1" stop-color="#52a8bd"/></linearGradient></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Primary button">
+<rect id="fill" inkscape:label="fill" width="80" height="40" rx="10" fill="url(#pf)"/>
+<path id="topline" inkscape:label="top edge" d="M10,1 H70" stroke="#fff" stroke-opacity="0.2"/>
+<path id="bottomline" inkscape:label="bottom edge" d="M10,39.5 H70" stroke="#000" stroke-opacity=".35"/>
+</g>
+</svg>

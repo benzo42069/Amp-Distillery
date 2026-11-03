@@ -91,6 +91,12 @@ class Student(nn.Module):
         self.arrays = nn.ModuleList(arrays)
 
     @property
+    def neuron_layout(self) -> list[tuple[int, int]]:
+        """(array, layer) for every neuron, in the order neuron_contributions returns them."""
+        return [(i, li) for i, arr in enumerate(self.arrays) for li, _ in enumerate(arr.layers)
+                for _ in range(arr.cfg["channels"])]
+
+    @property
     def receptive_field(self) -> int:
         return 1 + sum((a.cfg["kernel_size"] - 1) * d for a in self.arrays for d in a.cfg["dilations"])
 
@@ -109,6 +115,47 @@ class Student(nn.Module):
         for arr in self.arrays:
             h, head = arr(h, cond, head, e)
         return HEAD_SCALE * head[:, 0]
+
+    @torch.no_grad()
+    def neuron_contributions(self, x, mix=None):
+        """Split the output into one waveform per neuron (each layer's channel).
+
+        Every layer's tanh activations add into the array's head accumulator, and the
+        heads are linear 1x1 convolutions, so the output is exactly
+            sum over neurons of (effective head weight) * activation  +  last head's bias.
+        x: (1, L) with receptive_field-1 samples of history.
+        Returns (contributions (N, L_out), constant (L_out,), layout [(array, layer)] * N).
+        """
+        x = x.unsqueeze(1)
+        cond, h, head = x, x, None
+        e = self.tone_vector(mix)
+        acts = []  # per array: list of (C, n) activations
+        for arr in self.arrays:
+            h = arr.rechannel(h)
+            acc, layer_acts = head, []
+            for layer in arr.layers:
+                h, a = layer(h, cond, e)
+                layer_acts.append(a[0])
+                acc = a if acc is None else acc[..., -a.shape[-1]:] + a
+            head = arr.head(acc)
+            acts.append(layer_acts)
+        n_out = head.shape[-1]
+        # Effective weight from each array's channels to the output, last array first.
+        eff = [None] * len(self.arrays)
+        m = HEAD_SCALE * self.arrays[-1].head.weight[0, :, 0]          # (C_last,)
+        eff[-1] = m
+        w_down = HEAD_SCALE * self.arrays[-1].head.weight[:, :, 0]     # (1, C_last)
+        for i in range(len(self.arrays) - 2, -1, -1):
+            w_down = w_down @ self.arrays[i].head.weight[:, :, 0]      # (1, C_i)
+            eff[i] = w_down[0]
+        rows, layout = [], []
+        for i, layer_acts in enumerate(acts):
+            for li, a in enumerate(layer_acts):
+                rows.append(eff[i][:, None] * a[:, -n_out:])
+                layout += [(i, li)] * a.shape[0]
+        contrib = torch.cat(rows)
+        const = HEAD_SCALE * self.arrays[-1].head.bias[0] * torch.ones(n_out, device=contrib.device)
+        return contrib, const, layout
 
     @torch.no_grad()
     def export(self, mix: list[float] | None = None, metadata: dict | None = None) -> dict:

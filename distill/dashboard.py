@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import teachers as T
 from .shaping import DEFAULT_CROSSOVERS, MAX_DRIVE_DB
+from .shares import MAX_TEACHERS
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -31,7 +32,6 @@ SIGNALS = HERE / "signals"
 RUNS = T.REPO / "runs"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
-MAX_TEACHERS = 5
 N_BANDS = len(DEFAULT_CROSSOVERS) + 1  # Low / Mid / High
 
 
@@ -121,23 +121,33 @@ def run_detail(name: str) -> dict:
 MAX_SNAPSHOTS = 80
 
 
+_SNAP_CACHE: dict = {}  # path -> (mtime_ns, size, parsed snapshots)
+
+
 def snapshots(name: str, after: int) -> dict:
-    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt."""
+    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt.
+
+    The monitor polls every 1.5 s; the file is only re-read and re-parsed when it changed."""
     d = run_dir(name)
     out = dict(snaps=[])
     if after < 0:
         out["target"] = _read_json(d / "snapshot-target.json")
+    p = d / "snapshots.jsonl"
     try:
-        lines = (d / "snapshots.jsonl").read_text().splitlines()[-MAX_SNAPSHOTS:]
+        st = p.stat()
     except OSError:
-        lines = []
-    for line in lines:
-        try:
-            s = json.loads(line)
-        except ValueError:
-            continue  # a line still being written
-        if s["step"] > after:
-            out["snaps"].append(s)
+        return out
+    key = (st.st_mtime_ns, st.st_size)
+    cached = _SNAP_CACHE.get(p)
+    if cached is None or cached[0] != key:
+        parsed = []
+        for line in p.read_text().splitlines()[-MAX_SNAPSHOTS:]:
+            try:
+                parsed.append(json.loads(line))
+            except ValueError:
+                continue  # a line still being written
+        _SNAP_CACHE[p] = cached = (key, parsed)
+    out["snaps"] = [s for s in cached[1] if s["step"] > after]
     return out
 
 
@@ -341,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
         if not p.is_relative_to(STATIC.resolve()) or not p.is_file():
             return self._error("not found", 404)
         types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                 ".html": "text/html; charset=utf-8"}
+                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
         ctype = types.get(p.suffix) or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         self._send(200, p.read_bytes(), ctype)
 
