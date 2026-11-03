@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="40" height="12" viewBox="0 0 40 12" version="1.1" inkscape:version="1.2.2" sodipodi:docname="progress-fill.svg">
+<title>Progress fill (9-slice: 6)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ebaff"/><stop offset="1" stop-color="#548de6"/></linearGradient></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Progress fill">
+<rect id="pfill" inkscape:label="fill" width="40" height="12" rx="6" fill="url(#ff)"/>
+<rect id="pgloss" inkscape:label="gloss" x="2" y="1" width="36" height="4" rx="2" fill="#fff" fill-opacity=".38"/>
+</g>
+</svg>

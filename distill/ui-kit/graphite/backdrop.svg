@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="1600" height="1000" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" version="1.1" inkscape:version="1.2.2" sodipodi:docname="backdrop.svg">
+<title>Graphite backdrop</title>
+<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f1115"/><stop offset="1" stop-color="#07080a"/></linearGradient>
+<radialGradient id="vignette" cx=".5" cy=".45" r=".75"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient><radialGradient id="glow-a" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#5d9dff" stop-opacity="0.3"/><stop offset=".45" stop-color="#5d9dff" stop-opacity="0.135"/><stop offset="1" stop-color="#5d9dff" stop-opacity="0"/></radialGradient><radialGradient id="glow-b" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#a48bfa" stop-opacity="0.2"/><stop offset=".45" stop-color="#a48bfa" stop-opacity="0.090"/><stop offset="1" stop-color="#a48bfa" stop-opacity="0"/></radialGradient><radialGradient id="glow-c" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2bb3c7" stop-opacity="0.13"/><stop offset=".45" stop-color="#2bb3c7" stop-opacity="0.059"/><stop offset="1" stop-color="#2bb3c7" stop-opacity="0"/></radialGradient><radialGradient id="glow-d" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#5d9dff" stop-opacity="0.12"/><stop offset=".45" stop-color="#5d9dff" stop-opacity="0.054"/><stop offset="1" stop-color="#5d9dff" stop-opacity="0"/></radialGradient></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Backdrop">
+<rect id="base-fill" inkscape:label="base" width="1600" height="1000" fill="url(#base)"/>
+<ellipse id="glow-a-shape" inkscape:label="glow a" cx="220" cy="180" rx="760" ry="593" fill="url(#glow-a)"/>
+<ellipse id="glow-b-shape" inkscape:label="glow b" cx="1420" cy="560" rx="720" ry="562" fill="url(#glow-b)"/>
+<ellipse id="glow-c-shape" inkscape:label="glow c" cx="420" cy="1000" rx="680" ry="530" fill="url(#glow-c)"/>
+<ellipse id="glow-d-shape" inkscape:label="glow d" cx="1250" cy="40" rx="420" ry="328" fill="url(#glow-d)"/>
+<rect id="vignette-fill" inkscape:label="vignette" width="1600" height="1000" fill="url(#vignette)"/>
+</g>
+</svg>

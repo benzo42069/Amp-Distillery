@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="64" height="64" viewBox="0 0 64 64" version="1.1" inkscape:version="1.2.2" sodipodi:docname="glass-chip-selected.svg">
+<title>Glass chip, selected (9-slice: 20)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs>
+<linearGradient id="sbody" x1="0" y1="0" x2="0" y2="1">
+ <stop offset="0" stop-color="#fff" stop-opacity="0.12"/><stop offset=".45" stop-color="#fff" stop-opacity=".035"/>
+ <stop offset="1" stop-color="#fff" stop-opacity=".055"/></linearGradient>
+<linearGradient id="ssheen" x1="0" y1="0" x2="0" y2="1">
+ <stop offset="0" stop-color="#bcd6ff" stop-opacity="0.26"/><stop offset="1" stop-color="#bcd6ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="srim" x1="0" y1="0" x2="1" y2="1">
+ <stop offset="0" stop-color="#bcd6ff" stop-opacity="0.9"/><stop offset=".28" stop-color="#bcd6ff" stop-opacity=".12"/>
+ <stop offset=".7" stop-color="#bcd6ff" stop-opacity=".05"/><stop offset="1" stop-color="#bcd6ff" stop-opacity="0.55"/></linearGradient></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Glass chip selected">
+<rect id="stint" inkscape:label="tint" x="0" y="0" width="64" height="64" rx="14" fill="#24344d" fill-opacity="0.75"/>
+<rect id="sbodyfill" inkscape:label="body" x="0" y="0" width="64" height="64" rx="14" fill="url(#sbody)"/>
+<rect id="sglow" inkscape:label="accent wash" x="0" y="0" width="64" height="64" rx="14" fill="#5d9dff" fill-opacity=".08"/>
+<path id="ssheenpath" inkscape:label="sheen" d="M8.4,2 H55.6 Q61.2,3 59.8,7.2 Q32.0,18 4.2,7.2 Q2.8000000000000003,3 8.4,2 Z" fill="url(#ssheen)"/>
+<rect id="sinner" inkscape:label="inner edge" x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1"/>
+<rect id="srimrect" inkscape:label="rim" x="0.5" y="0.5" width="63" height="63" rx="13.5" fill="none" stroke="url(#srim)" stroke-width="1.2"/>
+</g>
+</svg>

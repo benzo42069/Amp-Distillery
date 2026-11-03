@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+ xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+ width="104" height="64" viewBox="0 0 104 64" version="1.1" inkscape:version="1.2.2" sodipodi:docname="btn-primary.svg">
+<title>btn-primary (9-slice: 32, outset 12)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="pf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86b6ff"/><stop offset="1" stop-color="#528ae0"/></linearGradient>
+<linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.32"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="pr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".5" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".45"/></linearGradient>
+<filter id="pglow" x="-40%" y="-60%" width="180%" height="220%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+<g inkscape:groupmode="layer" id="layer1" inkscape:label="Primary button">
+<rect id="glow" inkscape:label="glow" x="14" y="18" width="76" height="36" rx="18" fill="#5d9dff" fill-opacity="0.45" filter="url(#pglow)"/>
+<rect id="fill" inkscape:label="fill" x="12" y="12" width="80" height="40" rx="20" fill="url(#pf)"/>
+<rect id="gloss" inkscape:label="gloss" x="13" y="13" width="78" height="19" rx="9.5" fill="url(#pg)"/>
+<rect id="rimline" inkscape:label="rim" x="12.5" y="12.5" width="79" height="39" rx="19.5" fill="none" stroke="url(#pr)" stroke-width="1"/>
+</g>
+</svg>
