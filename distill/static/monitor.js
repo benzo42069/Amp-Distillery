@@ -270,5 +270,17 @@ $("stopBtn").addEventListener("click", async () => {
   setTimeout(() => ($("stopBtn").disabled = false), 4000);
 });
 
+// The pop-out has no browser toolbar, so offer a way back. Closing only works for a window the
+// dashboard opened; a monitor opened directly (bookmark, new tab) goes to the dashboard instead.
+function backToDashboard() {
+  if (window.opener && !window.opener.closed) {
+    window.opener.focus();
+    window.close();
+  }
+  if (!window.closed) location.href = "/";
+}
+$("backBtn").addEventListener("click", backToDashboard);
+addEventListener("keydown", (e) => { if (e.key === "Escape") backToDashboard(); });
+
 tick();
 setInterval(tick, 1500);
