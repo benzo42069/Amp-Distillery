@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="20"
+   height="20"
+   viewBox="0 0 20 20"
+   version="1.1"
+   id="svg15"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <title
+     id="title2">Checkbox, on</title>
+  <defs
+     id="defs10">
+    <linearGradient
+       id="kf"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#80e6ff"
+         id="stop5" />
+      <stop
+         offset="1"
+         stop-color="#64cce6"
+         id="stop7" />
+    </linearGradient>
+  </defs>
+  <g
+     id="layer1">
+    <rect
+       id="kfill"
+       width="20"
+       height="20"
+       rx="6"
+       fill="url(#kf)" />
+    <path
+       id="ktick"
+       d="M5,10.5 l3.5,3.5 l6,-7"
+       fill="none"
+       stroke="#03141a"
+       stroke-width="2"
+       stroke-linecap="round"
+       stroke-linejoin="round" />
+  </g>
+</svg>

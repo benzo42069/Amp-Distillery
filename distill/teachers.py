@@ -1,0 +1,142 @@
+"""Find teacher .nam files and render audio through them with the repo's Rust NAM runner.
+
+Renders are cached by (model bytes, input bytes, width, input gain), so re-running a
+recipe only renders teachers it has not seen before.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parent.parent
+RUNNER_DIR = REPO / "qualification" / "runner"
+RUNNER_BIN = RUNNER_DIR / "target" / "release" / "nam-qualification"
+SKIP_DIRS = {"gain", "qualification", "triage", "distill", ".git", "runs"}
+WARMUP = 8192  # zero samples fed before rendering; above every corpus model's receptive field
+
+
+def sha256(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def ensure_runner() -> Path:
+    """Build the Rust renderer the first time it is needed."""
+    if not RUNNER_BIN.exists():
+        print("Building the Rust NAM renderer (one-time, about a minute)...", flush=True)
+        subprocess.run(["cargo", "build", "--release"], cwd=RUNNER_DIR, check=True)
+    return RUNNER_BIN
+
+
+def describe(path: str | Path) -> dict:
+    """Summarize one .nam file without loading its weights into a model."""
+    d = json.loads(Path(path).read_text())
+    meta = d.get("metadata") or {}
+    widths = 1
+    if d.get("architecture") == "SlimmableContainer":
+        subs = d["config"].get("submodels", [])
+        widths = len(subs)
+        if not meta and subs:
+            meta = subs[-1]["model"].get("metadata") or {}
+    return {
+        "path": str(Path(path)),
+        "name": meta.get("name") or Path(path).stem,
+        "architecture": d.get("architecture"),
+        "widths": widths,
+        "sample_rate": d.get("sample_rate"),
+        "gear_type": meta.get("gear_type"),
+        "gear_make": meta.get("gear_make"),
+        "gear_model": meta.get("gear_model"),
+        "modeled_by": meta.get("modeled_by"),
+        "input_level_dbu": meta.get("input_level_dbu"),
+        "loudness": meta.get("loudness"),
+    }
+
+
+def catalog(root: str | Path = REPO, find: str | None = None) -> list[dict]:
+    root = Path(root)
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = Path(dirpath).relative_to(root)
+        if rel.parts and rel.parts[0] in SKIP_DIRS:
+            dirnames[:] = []
+            continue
+        for fn in filenames:
+            if fn.endswith(".nam"):
+                p = Path(dirpath) / fn
+                if find and find.lower() not in str(p.relative_to(root)).lower():
+                    continue
+                info = describe(p)
+                info["path"] = str(p.relative_to(root)) if root == REPO else str(p)
+                out.append(info)
+    return sorted(out, key=lambda r: r["path"])
+
+
+def resolve(path: str) -> Path:
+    p = Path(path)
+    if not p.is_absolute() and not p.exists():
+        p = REPO / p
+    if not p.exists():
+        raise FileNotFoundError(path)
+    return p
+
+
+def input_gain_db(model_dbu: float | None, interface_dbu: float | None) -> float:
+    """Gain the NAM plugin applies when input calibration is on.
+
+    `model_dbu` is the level that corresponded to digital full scale when the capture
+    was made; `interface_dbu` is the same for the interface feeding the model.
+    """
+    if model_dbu is None or interface_dbu is None:
+        return 0.0
+    return float(interface_dbu) - float(model_dbu)
+
+
+def render(nam: str | Path, x: np.ndarray, cache_dir: Path, width: int = -1,
+           gain_db: float = 0.0, input_tag: str = "") -> np.ndarray:
+    """Run `x` through a teacher. width=-1 picks the largest available width."""
+    nam = Path(nam)
+    info = describe(nam)
+    if width < 0:
+        width = info["widths"] - 1
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(f"{sha256(nam)}|{input_tag}|{width}|{gain_db:.6f}".encode()).hexdigest()[:24]
+    out = cache_dir / f"{key}.f32"
+    if out.exists() and out.stat().st_size == 4 * len(x):
+        return np.fromfile(out, "<f4")
+    src = cache_dir / f"{key}.in.f32"
+    (x * np.float32(10 ** (gain_db / 20))).astype("<f4").tofile(src)
+    tmp = out.with_suffix(".tmp")
+    r = subprocess.run([str(ensure_runner()), "render", str(nam), str(width), str(src), str(tmp),
+                        "512", str(WARMUP)], capture_output=True, text=True)
+    src.unlink(missing_ok=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"render failed for {nam}: {r.stdout}{r.stderr}")
+    tmp.rename(out)
+    return np.fromfile(out, "<f4")
+
+
+def render_many(jobs: list[dict], x: np.ndarray, cache_dir: Path, input_tag: str,
+                workers: int | None = None, on_done=None) -> list[np.ndarray]:
+    """jobs: dicts with 'path' and 'gain_db'. Renders in parallel, preserves order."""
+    ensure_runner()
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+
+    def one(job):
+        y = render(job["path"], x, cache_dir, gain_db=job.get("gain_db", 0.0), input_tag=input_tag)
+        print(f"  rendered {Path(job['path']).name}", flush=True)
+        if on_done:
+            on_done(job)
+        return y
+
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(one, jobs))

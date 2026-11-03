@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06090c">
+<title>Distill Monitor</title>
+<link rel="stylesheet" href="/static/styles.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { font-size: 13px; }
+  .stage { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .center { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; font-size: 14px; text-align: center; padding: 20px; }
+
+  /* Floating glass HUD */
+  .hud { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; pointer-events: none; }
+  .hud > * { pointer-events: auto; }
+  .chip { border-radius: 10px; }
+  .chip::before { border-image: url(/static/assets/glass-chip.svg) 12 fill / 12px stretch; }
+  .who { padding: 12px 16px; display: grid; align-content: center; gap: 6px; min-width: 0; max-width: 340px; }
+  .title { font-size: 16px; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .who .pill { justify-self: start; }
+  .pill.stopped { color: var(--bad); background: rgba(255,107,107,.12); box-shadow: inset 0 0 0 1px rgba(255,107,107,.4); }
+  .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 2px 26px; padding: 12px 18px 14px; align-content: center; }
+  .stats .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+  .stats .v { font-size: 20px; font-weight: 500; font-family: var(--mono); letter-spacing: -.01em; }
+  .stats .esr .v { font-family: var(--mono); font-size: 19px; color: var(--accent); }
+  .stats .q { font-size: 11px; min-height: 15px; }
+  .stats .bar { grid-column: 1 / -1; height: 4px; margin-top: 10px; }
+  .stats .bar > div { border-image-width: 2px; }
+  .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tools button[aria-expanded="true"]::before { border-image-source: url(/static/assets/glass-button-hover.svg); }
+
+  .legend { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center;
+    color: var(--muted); font-size: 12px; padding: 10px 16px; max-width: calc(100% - 32px); }
+  .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 1px; vertical-align: middle; margin-right: 7px; }
+  .legend .hint { color: var(--faint); }
+
+  /* Log drawer: closed by default, slides in over the scene */
+  .drawer { position: absolute; top: 120px; right: 16px; bottom: 16px; width: min(400px, calc(100% - 32px)); padding: 0;
+    background: rgba(10, 14, 18, .94); border-radius: 14px; z-index: 5;
+    display: flex; flex-direction: column; transition: transform .25s ease, opacity .25s ease; }
+  .drawer:not(.open) { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
+  .drawer header { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px 12px; gap: 8px; }
+  .drawer h2 { display: flex; gap: 8px; align-items: center; }
+  .drawer h2 .i { width: 16px; height: 16px; color: var(--accent); }
+  .icon-btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+  #log { flex: 1; overflow: auto; margin: 0 12px 12px; padding: 12px 14px; border-radius: 14px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+    font: 11.5px/1.6 var(--mono); white-space: pre-wrap; color: #c9cfd8; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.14) transparent; }
+  #log .best { color: var(--good); } #log .err { color: var(--bad); } #log .dim { color: var(--faint); }
+
+  [hidden] { display: none !important; }
+  /* Teachers: labels pinned over the arc, and the share panel */
+  #tlabels, #leaders { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #leaders { width: 100%; height: 100%; }
+  .tl { position: absolute; left: 0; top: 0; transition: opacity .2s; display: flex; align-items: center; gap: 6px; white-space: nowrap;
+    font-size: 11.5px; padding: 3px 8px 3px 7px; border-radius: 6px; background: rgba(6, 9, 12, .62);
+    box-shadow: inset 0 0 0 1px rgba(230, 249, 255, .1); }
+  .tl i { width: 6px; height: 6px; border-radius: 1.5px; flex: none; }
+  .tl b { font-weight: 500; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+  .tl .pct { font-family: var(--mono); color: var(--muted); }
+  .shares { position: absolute; right: 16px; top: 112px; width: 300px; padding: 14px 16px 12px; display: grid; gap: 8px; }
+  #sharesToggle, #shareKey { display: none; }
+  .tl.tiny { width: 14px; height: 14px; padding: 0; justify-content: center; border-radius: 4px; }
+  .tl.tiny b, .tl.tiny .pct { display: none; }
+  body.log-open #legendTeachers { display: none; }
+  #coreCap { position: absolute; left: 0; top: 0; pointer-events: none; font: 11.5px/1 var(--mono); color: #b6c2ca; white-space: nowrap;
+    padding: 5px 8px; border-radius: 4px; background: rgba(10, 14, 18, .6); }
+  /* While the log is open it owns the right side: the share panel steps aside. */
+  body.log-open .shares, body.log-open .legend .hint { visibility: hidden; }
+  .shares h2 { font-size: 10.5px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; letter-spacing: .1em; }
+  .shares h2 span { color: var(--faint); letter-spacing: .08em; }
+  #radar { display: block; width: 150px; height: 150px; margin: 2px auto 4px; overflow: visible; }
+  #radarAxes { stroke: rgba(230, 249, 255, .1); }
+  #radarGoal { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; }
+  #radarTrail path { fill: none; stroke: var(--accent); }
+  #radarNow { fill: rgba(111, 227, 255, .16); stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+  .srow { display: grid; grid-template-columns: 6px minmax(0, 1fr) 90px auto; gap: 8px; align-items: center; font-size: 12px; }
+  .srow > i { width: 6px; height: 6px; border-radius: 1.5px; }
+  .srow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .track { position: relative; height: 4px; border-radius: 2px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .srow .fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; opacity: .85; }
+  .srow .tick { position: absolute; top: -4px; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: #93a3ad; }
+  .srow .v { font-family: var(--mono); font-size: 11px; color: var(--muted); min-width: 64px; text-align: right; }
+  #unexplained, #neuronCounts, #fuzzyNote { font-size: 11.5px; color: var(--faint); }
+  .srow.fuzzy .fill { opacity: .4; }
+  .srow.fuzzy .nm { color: var(--muted); }
+  #neuronCounts { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  body:not([data-view="atom"]) .av, body[data-view="atom"] .wv { display: none !important; }
+  .legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
+  .who-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .seg button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }
+
+  @media (max-width: 820px) {
+    .legend.has-teachers, #coreCap { display: none; }
+    body[data-view="wave"] #tlabels { display: none; } /* the bottom sheet names each colour */
+    .tl:not(.full) b { display: none; }  /* short labels (dot + share), full names for the top three */
+    .tl b { max-width: 84px; }
+    .tl { padding: 3px 6px; font-size: 11px; }
+    /* Share panel becomes a bottom sheet: four amps and the counts, tap to see the rest. */
+    .shares { top: auto; right: 12px; left: 12px; bottom: 12px; width: auto; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding: 12px 14px 10px; }
+    .shares h2, #unexplained, #neuronCounts, #fuzzyNote { grid-column: 1 / -1; }
+    .shares h2 { align-items: center; }
+    .shares:not(.open) #shareKey { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 4px 10px; font: 11px var(--mono); color: #93a3ad; }
+    #shareKey span { display: inline-flex; align-items: center; gap: 4px; }
+    #shareKey i { width: 6px; height: 6px; border-radius: 1.5px; }
+    #sharesToggle { display: inline-flex; background: none; border: 0; color: var(--muted); padding: 0 2px; cursor: pointer; }
+    #sharesToggle .i { width: 16px; height: 16px; transition: transform .2s; transform: rotate(180deg); }
+    .shares.open #sharesToggle .i { transform: none; }
+    .shares:not(.open) #radar, .shares:not(.open) #unexplained, .shares:not(.open) #fuzzyNote,
+    .shares:not(.open) #shareRows .srow:nth-child(n+5) { display: none !important; }
+    .shares h2 > span:first-child + span { display: none; }
+    .srow { grid-template-columns: 6px minmax(0, 1fr) auto; }
+    .srow .track { display: none; }
+    .srow .v { min-width: 0; }
+    .hud { top: 12px; left: 12px; right: 12px; gap: 8px; }
+    .who { max-width: none; flex: 1 1 0; padding: 10px 14px; }
+    .title { font-size: 15px; }
+    .title small { display: none; }
+    /* Stats collapse to one line: step · best error · time left, with a hairline progress bar. */
+    .stats { order: 3; display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 9px 14px 10px; }
+    .stats .k, .stats > div.ex { display: none !important; }
+    .stats > div:not(.bar) { display: flex; align-items: baseline; gap: 6px; }
+    .stats .bar { flex: 1 1 100%; height: 2px; margin-top: 6px; }
+    .stats .v { font-size: 14px; }
+    .stats .esr .v { font-size: 13.5px; }
+    .stats .q { font-size: 11px; }
+    .tools { margin-left: 0; flex-wrap: nowrap; }
+    .tools .lbl { display: none; }
+    .tools { gap: 6px; }
+    .tools button.ghost { width: 36px; height: 36px; padding: 0; justify-content: center; }
+    .who { gap: 6px; }
+    .who-row { flex-wrap: nowrap; gap: 8px; }
+    /* Status shrinks to its dot on phones; the label is in the dot's tooltip-free colour code. */
+    .who .pill { font-size: 0; gap: 0; padding: 0; background: none; box-shadow: none; }
+    .who .pill::before { width: 8px; height: 8px; }
+    .seg button { padding: 3px 8px; font-size: 11px; }
+    .legend { left: 12px; bottom: 12px; font-size: 11px; }
+    .legend .hint { display: none; }
+    .drawer { top: auto; left: 12px; right: 12px; bottom: 12px; width: auto; height: 55vh; }
+    .drawer:not(.open) { transform: translateY(calc(100% + 40px)); }
+  }
+  @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <canvas id="c" aria-label="3D view of the new model's output converging on the target waveform" role="img"></canvas>
+  <div class="center" id="center">Connecting…</div>
+
+  <svg id="leaders" aria-hidden="true"></svg>
+  <div id="tlabels" aria-hidden="true"></div>
+  <div id="coreCap" class="av" aria-hidden="true"></div>
+
+  <div class="hud">
+    <div class="chip who">
+      <div class="title" id="title">—</div>
+      <div class="who-row">
+        <span class="pill" id="phase">—</span>
+        <div class="seg" id="viewSeg" role="group" aria-label="View" hidden>
+          <button type="button" data-view="atom" aria-pressed="true">Neurons</button>
+          <button type="button" data-view="wave" aria-pressed="false">Waveform</button>
+        </div>
+      </div>
+    </div>
+    <div class="chip stats" id="stats">
+      <div><div class="k">Step</div><div class="v" id="sStep">—</div></div>
+      <div class="esr"><div class="k">Best error</div><div class="v" id="sBest">—</div><div class="q" id="sBestQ"></div></div>
+      <div class="esr ex"><div class="k">This excerpt</div><div class="v" id="sSnap">—</div><div class="q" id="sSnapQ"></div></div>
+      <div><div class="k">Time left</div><div class="v" id="sEta">—</div></div>
+      <div class="bar"><div id="bar" style="width:0%"></div></div>
+    </div>
+    <div class="tools">
+      <button type="button" class="ghost" id="stopBtn" aria-label="Stop and keep best" hidden><span class="i i-stop" aria-hidden="true"></span><span class="lbl">Stop and keep best</span></button>
+      <button type="button" class="ghost" id="logBtn" aria-label="Training log" aria-expanded="false" aria-controls="drawer"><span class="i i-log" aria-hidden="true"></span><span class="lbl">Log</span></button>
+      <button type="button" class="ghost" id="backBtn" aria-label="Back to dashboard"><span class="i i-back" aria-hidden="true"></span><span class="lbl">Dashboard</span></button>
+    </div>
+  </div>
+
+  <div class="chip legend">
+    <span class="av"><i class="dot" style="background:#6fe3ff;box-shadow:0 0 6px #6fe3ff"></i>Neuron helping, in its teacher's colour</span>
+    <span class="av"><i class="dot" style="background:#ff6b6b"></i>Hurting: turns red and falls away</span>
+    <span class="av"><i class="dot" style="background:#4d5d69"></i>Quiet</span>
+    <span class="av"><i style="background:#fff"></i>Core: target, with your model's output</span>
+    <span class="wv"><i style="background:#fff;box-shadow:0 0 6px #bff3ff"></i>Target (<span id="tLabel">the amps</span>)</span>
+    <span class="wv"><i style="background:linear-gradient(90deg,#ff6b6b,#ffb547,#59d9a0)"></i>Your model, newest in front</span>
+    <span class="wv"><i style="background:#ff6b6b"></i>Difference</span>
+    <span class="wv"><i style="background:#5a6b78"></i>Dry input</span>
+    <span class="wv" id="legendTeachers" hidden><i style="background:linear-gradient(90deg,#6fe3ff,#ffb547,#59d9a0,#b79cff)"></i>Teacher streams: brighter as the model picks each one up</span>
+    <span class="hint">Drag to orbit · scroll to zoom · Esc for dashboard</span>
+  </div>
+
+  <section class="chip shares" id="shares" aria-label="How much of each teacher the model has learned" hidden>
+    <h2><span>Learned from each amp</span><span>now / goal</span>
+      <button type="button" id="sharesToggle" aria-expanded="false" aria-label="Show all amps"><span class="i i-chevron" aria-hidden="true"></span></button></h2>
+    <svg id="radar" viewBox="0 0 140 140" aria-hidden="true">
+      <path id="radarAxes"/><path id="radarGoal"/><g id="radarTrail"></g><path id="radarNow"/>
+    </svg>
+    <div id="shareKey" aria-hidden="true"></div>
+    <div id="shareRows" style="display:contents"></div>
+    <div id="unexplained"></div>
+    <div id="fuzzyNote" hidden>≈ sounds like a mix of the others on this excerpt, so its share is approximate</div>
+    <div id="neuronCounts" class="av"></div>
+  </section>
+
+  <aside class="panel drawer" id="drawer" aria-label="Training log">
+    <header>
+      <h2><span class="i i-log" aria-hidden="true"></span>Training log</h2>
+      <button type="button" class="ghost icon-btn" id="logClose" aria-label="Close the log"><span class="i i-remove" aria-hidden="true"></span></button>
+    </header>
+    <pre id="log"></pre>
+  </aside>
+</div>
+<script type="module" src="/static/monitor.js"></script>
+</body>
+</html>

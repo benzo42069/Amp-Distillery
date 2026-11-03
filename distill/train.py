@@ -1,0 +1,413 @@
+"""Train one student from several teacher NAM models.
+
+Two modes:
+  mix    The student learns a single target: the teachers run in parallel on the same
+         input, each level-matched, then mixed by the recipe weights. One .nam out.
+  morph  The student learns every teacher at once, each tagged with a learned tone
+         vector. Any weighted mix of those vectors can then be exported as its own .nam
+         (including mixes it never heard during training).
+"""
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from . import teachers as T
+from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
+from .audio import read_wav, rms_db, write_wav
+from .student import Student, save_nam
+
+RATE = 48000
+DEFAULT_SIGNAL = Path(__file__).resolve().parent / "signals" / "T3K-sweep-v3.wav"
+DEFAULTS = dict(
+    mode="mix", student="standard", steps=12000, batch=16, segment=8192, lr=0.004,
+    lr_final=0.00005, preemph=0.85, embed_dim=8, validation_fraction=0.1,
+    normalize_loudness=True, target_rms_db=-18.0, calibrate_input_dbu=None,
+    eval_every=500, seed=0, device="auto", exports=[],
+)
+
+
+def pick_device(name: str) -> torch.device:
+    if name != "auto":
+        return torch.device(name)
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("cpu")
+
+
+def load_recipe(path: str | Path) -> dict:
+    path = Path(path)
+    r = dict(DEFAULTS)
+    r.update(json.loads(path.read_text()))
+    r["_dir"] = str(path.resolve().parent)
+    if not r.get("input"):
+        r["input"] = str(DEFAULT_SIGNAL)
+    if r["mode"] not in ("mix", "morph"):
+        raise ValueError("mode must be 'mix' or 'morph'")
+    if not r.get("teachers"):
+        raise ValueError("recipe has no teachers")
+    if len(r["teachers"]) > MAX_TEACHERS:
+        raise ValueError(f"recipe has {len(r['teachers'])} teachers; the most a blend can use is {MAX_TEACHERS}")
+    for t in r["teachers"]:
+        t.setdefault("weight", 1.0)
+        t.setdefault("label", Path(t["path"]).stem)
+    return r
+
+
+def _resolve(r: dict, p: str) -> Path:
+    q = Path(p).expanduser()
+    if not q.is_absolute() and (Path(r["_dir"]) / q).exists():
+        q = Path(r["_dir"]) / q
+    return T.resolve(str(q))
+
+
+def _load_input(r: dict, key: str) -> tuple[np.ndarray, str] | None:
+    if not r.get(key):
+        return None
+    p = _resolve(r, r[key])
+    x, rate = read_wav(p)
+    if rate != RATE:
+        raise ValueError(f"{p} is {rate} Hz; teachers are 48 kHz. Resample it to 48 kHz first.")
+    return x, T.sha256(p)
+
+
+def esr(y: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+    return ((y - t) ** 2).mean() / ((t ** 2).mean() + 1e-10)
+
+
+def preemph(x: torch.Tensor, c: float) -> torch.Tensor:
+    return x[..., 1:] - c * x[..., :-1]
+
+
+@torch.no_grad()
+def predict(model: Student, x: np.ndarray, mix, device, chunk: int = 1 << 16) -> np.ndarray:
+    """Run a long signal through the student in chunks, with exact history."""
+    rf = model.receptive_field
+    xp = np.concatenate([np.zeros(rf - 1, np.float32), x])
+    out = []
+    m = None if mix is None else torch.tensor([mix], dtype=torch.float32, device=device)
+    for s in range(0, len(x), chunk):
+        seg = torch.from_numpy(xp[s:s + chunk + rf - 1]).to(device)[None]
+        out.append(model(seg, m)[0].cpu().numpy())
+    return np.concatenate(out)
+
+
+def prepare(r: dict, run_dir: Path) -> dict:
+    """Render teachers and build training targets."""
+    train_in = _load_input(r, "input")
+    if train_in is None:
+        raise ValueError("recipe needs an 'input' WAV (the capture signal)")
+    x, tag = train_in
+    val_in = _load_input(r, "validation_input")
+    cache = Path(r.get("cache_dir") or (T.REPO / "runs" / "_render_cache"))
+    jobs = []
+    for t in r["teachers"]:
+        p = _resolve(r, t["path"])
+        info = T.describe(p)
+        if info["sample_rate"] not in (None, RATE):
+            raise ValueError(f"{p} is not a 48 kHz model")
+        gain = T.input_gain_db(info["input_level_dbu"], r["calibrate_input_dbu"])
+        jobs.append(dict(path=str(p), gain_db=gain, label=t["label"], weight=float(t["weight"]), info=info))
+    print(f"Rendering {len(jobs)} teacher(s) on {len(x) / RATE:.1f} s of input...", flush=True)
+    done, lock = [], threading.Lock()
+
+    def rendered(_):
+        with lock:
+            done.append(1)
+            write_progress(run_dir, dict(phase="rendering", teachers=len(jobs), rendered=len(done)))
+
+    ys = T.render_many(jobs, x, cache, tag, on_done=rendered)
+
+    # Hold out the end of the capture signal unless a separate validation file is given.
+    n_val = int(len(x) * r["validation_fraction"]) if val_in is None else 0
+    n_train = len(x) - n_val
+    gains = []
+    for j, y in zip(jobs, ys):
+        level = rms_db(y[:n_train])
+        g = 10 ** ((r["target_rms_db"] - level) / 20) if r["normalize_loudness"] else 1.0
+        j["teacher_rms_db"] = level
+        j["level_gain_db"] = 20 * math.log10(g)
+        gains.append(np.float32(g))
+    ys = [y * g for y, g in zip(ys, gains)]
+
+    if val_in is not None:
+        xv, vtag = val_in
+        print("Rendering teachers on the validation input...", flush=True)
+        yv = [y * g for y, g in zip(T.render_many(jobs, xv, cache, vtag), gains)]
+    else:
+        xv, yv = x[n_train:], [y[n_train:] for y in ys]
+    x, ys = x[:n_train], [y[:n_train] for y in ys]
+
+    if r["mode"] == "mix":
+        w = np.array([j["weight"] for j in jobs], np.float32)
+        w = w / w.sum()
+        t = sum(wi * y for wi, y in zip(w, ys))
+        tv = sum(wi * y for wi, y in zip(w, yv))
+        fix = np.float32(10 ** ((r["target_rms_db"] - rms_db(t)) / 20)) if r["normalize_loudness"] else 1.0
+        targets, val_targets = [t * fix], [tv * fix]
+        for j, wi in zip(jobs, w):
+            j["mix_weight"] = float(wi)
+        # The monitor shows each teacher on the same short excerpt as the target, scaled so
+        # that target == sum(weight_i * teacher_i). Only the excerpt is kept, not whole renders.
+        s = pick_excerpt(targets[0], SNAPSHOT_LEN)
+        excerpt = dict(start=s, teachers=[dict(label=j["label"], weight=float(wi), y=y[s:s + SNAPSHOT_LEN] * fix)
+                                          for j, wi, y in zip(jobs, w, ys)])
+    else:
+        targets, val_targets, excerpt = ys, yv, None
+    for j in jobs:
+        j.pop("info")
+    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt)
+
+
+def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None) -> Path:
+    r = load_recipe(recipe_path)
+    if steps:
+        r["steps"] = steps
+    name = r.get("name") or Path(recipe_path).stem
+    run_dir = Path(out_root or (T.REPO / "runs")) / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "recipe.json").write_text(json.dumps({k: v for k, v in r.items() if not k.startswith("_")}, indent=2))
+    write_progress(run_dir, dict(phase="rendering", teachers=len(r["teachers"]), rendered=0))
+    torch.manual_seed(r["seed"])
+    rng = np.random.default_rng(r["seed"])
+    device = pick_device(r["device"])
+    data = prepare(r, run_dir)
+    morph = r["mode"] == "morph"
+    n_tones = len(data["targets"]) if morph else 0
+    model = Student(r["student"], n_tones=n_tones, embed_dim=r["embed_dim"]).to(device)
+    rf = model.receptive_field
+    print(f"Student '{r['student']}' ({sum(p.numel() for p in model.parameters())} params) on {device}; "
+          f"{len(data['x']) / RATE:.1f} s training audio, {len(data['targets'])} target(s)", flush=True)
+
+    xp = torch.from_numpy(np.concatenate([np.zeros(rf - 1, np.float32), data["x"]])).to(device)
+    tg = torch.from_numpy(np.stack(data["targets"])).to(device)
+    seg, batch = r["segment"], r["batch"]
+    if len(data["x"]) < seg:
+        raise ValueError("training input is shorter than one segment")
+    idx = torch.arange(seg + rf - 1, device=device)
+    eye = torch.eye(max(n_tones, 1), device=device)
+    opt = torch.optim.Adam(model.parameters(), lr=r["lr"])
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: (r["lr_final"] / r["lr"]) ** (s / max(1, r["steps"])))
+
+    def evaluate():
+        model.eval()
+        scores = []
+        for i, t in enumerate(data["val_targets"]):
+            mix = eye[i].tolist() if morph else None
+            y = predict(model, data["xv"], mix, device)
+            scores.append(float(np.mean((y - t) ** 2) / (np.mean(t ** 2) + 1e-10)))
+        model.train()
+        return scores
+
+    log, best, t0 = [], (float("inf"), None), time.time()
+    stop_file = run_dir / "STOP"
+    stop_file.unlink(missing_ok=True)
+    status = dict(phase="training", steps=r["steps"], device=str(device), log=log)
+    snap = Snapshots(run_dir, data["x"], data["targets"][0], rf, device,
+                     label=data["jobs"][0]["label"] if morph else "blend",
+                     mix=eye[0:1] if morph else None, excerpt=data["excerpt"], layout=model.neuron_layout)
+    write_progress(run_dir, dict(status, step=0, elapsed=0.0))
+    for step in range(1, r["steps"] + 1):
+        if step == 1 or step % SNAPSHOT_EVERY == 0:
+            snap.take(model, step - 1)
+        starts = torch.from_numpy(rng.integers(0, len(data["x"]) - seg + 1, batch)).to(device)
+        xb = xp[starts[:, None] + idx]
+        which = torch.from_numpy(rng.integers(0, tg.shape[0], batch)).to(device)
+        tb = tg[which[:, None], starts[:, None] + idx[:seg]]
+        yb = model(xb, eye[which] if morph else None)
+        loss = esr(yb, tb) + esr(preemph(yb, r["preemph"]), preemph(tb, r["preemph"]))
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        sched.step()
+        stopping = step % 25 == 0 and stop_file.exists()
+        if step % 25 == 0:
+            elapsed = time.time() - t0
+            status.update(step=step, loss=float(loss.detach()), elapsed=elapsed,
+                          eta=elapsed / step * (r["steps"] - step))
+            write_progress(run_dir, status)
+        evaluating = step % r["eval_every"] == 0 or step == r["steps"] or stopping
+        if step % 100 == 0 and not evaluating:
+            print(f"step {step:6d}  loss {float(loss.detach()):.4f}  "
+                  f"({status['elapsed'] / 60:.1f} min, ~{status['eta'] / 60:.0f} min left)", flush=True)
+        if evaluating:
+            scores = evaluate()
+            mean = float(np.mean(scores))
+            log.append(dict(step=step, loss=float(loss.detach()), val_esr=scores, seconds=time.time() - t0))
+            flag = ""
+            if mean < best[0]:
+                best = (mean, {k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
+                flag = "  *best"
+            eta = (time.time() - t0) / step * (r["steps"] - step)
+            print(f"step {step:6d}  loss {float(loss.detach()):.4f}  val ESR {mean:.4f}  "
+                  f"({(time.time() - t0) / 60:.1f} min, ~{eta / 60:.0f} min left){flag}", flush=True)
+            status.update(best=best[0])
+            write_progress(run_dir, status)
+        if stopping:
+            print(f"Stopped early at step {step}; keeping the best model so far.", flush=True)
+            break
+
+    if step % SNAPSHOT_EVERY:
+        snap.take(model, step)
+    stop_file.unlink(missing_ok=True)
+    status.update(phase="exporting")
+    write_progress(run_dir, status)
+    model.load_state_dict(best[1])
+    torch.save(dict(state=best[1], preset=r["student"], n_tones=n_tones, embed_dim=r["embed_dim"],
+                    labels=[j["label"] for j in data["jobs"]]), run_dir / "student.pt")
+    report = dict(name=name, mode=r["mode"], student=r["student"], device=str(device),
+                  best_mean_val_esr=best[0], teachers=data["jobs"], log=log,
+                  recipe={k: v for k, v in r.items() if not k.startswith("_")})
+    (run_dir / "report.json").write_text(json.dumps(report, indent=1))
+
+    # Listening files: validation input, target(s) and the student, all at the same scale.
+    preview = slice(0, min(len(data["xv"]), 15 * RATE))
+    write_wav(run_dir / "preview-input.wav", data["xv"][preview])
+    labels = [j["label"] for j in data["jobs"]] if morph else ["blend"]
+    for i, (label, t) in enumerate(zip(labels, data["val_targets"])):
+        mix = eye[i].tolist() if morph else None
+        write_wav(run_dir / f"preview-{_safe(label)}-teacher.wav", t[preview])
+        write_wav(run_dir / f"preview-{_safe(label)}-student.wav", predict(model, data["xv"][preview], mix, device))
+
+    # Exports: the blend itself (mix), or each tone plus any requested blends (morph).
+    if morph:
+        for i, label in enumerate(labels):
+            export(run_dir, [1.0 if k == i else 0.0 for k in range(n_tones)], f"{_safe(label)}.nam", model)
+        for ex in r["exports"]:
+            export(run_dir, ex["weights"], f"{_safe(ex['name'])}.nam", model)
+    else:
+        export(run_dir, None, f"{_safe(name)}.nam", model)
+    status.update(phase="done")
+    write_progress(run_dir, status)
+    print(f"Done. Best validation ESR {best[0]:.4f}. Results in {run_dir}", flush=True)
+    return run_dir
+
+
+SNAPSHOT_EVERY = 50
+SNAPSHOT_LEN = 2048  # about 43 ms at 48 kHz: a few cycles of a low guitar note
+
+
+class Snapshots:
+    """Every few steps, record the student's output on one fixed excerpt.
+
+    The dashboard's monitor window draws these as a 3D waterfall converging on the
+    target. Files: snapshot-target.json (input and target, written once) and
+    snapshots.jsonl (one line per snapshot). This is display-only; it does not affect
+    training.
+    """
+
+    def __init__(self, run_dir, x, target, rf, device, label, mix, excerpt=None, layout=None):
+        n = SNAPSHOT_LEN
+        s = excerpt["start"] if excerpt else pick_excerpt(target, n)
+        hist = x[max(0, s - rf + 1):s + n]
+        hist = np.concatenate([np.zeros(rf - 1 + n - len(hist), np.float32), hist])
+        self.xin = torch.from_numpy(hist).to(device)[None]
+        self.mix = mix
+        self.path = run_dir / "snapshots.jsonl"
+        self.path.unlink(missing_ok=True)
+        r4 = lambda a: [round(float(v), 4) for v in a]
+        info = dict(label=label, start=s, rate=RATE, input=r4(x[s:s + n]), target=r4(target[s:s + n]))
+        # Mix runs also record each teacher on the excerpt, so the monitor can show how much
+        # of each one the student has picked up (see shares.blend_shares).
+        self.bases = None
+        if excerpt:
+            self.bases = np.stack([t["y"] for t in excerpt["teachers"]])
+            info["teachers"] = [dict(label=t["label"], weight=round(t["weight"], 4), y=r4(t["y"]), distinct=round(d, 4))
+                                for t, d in zip(excerpt["teachers"], distinctness(self.bases))]
+            if layout:
+                info["neurons"] = dict(array=[a for a, _ in layout], layer=[li for _, li in layout])
+        (run_dir / "snapshot-target.json").write_text(json.dumps(info))
+        self.target = target[s:s + n]
+
+    @torch.no_grad()
+    def take(self, model, step):
+        contrib = None
+        if self.bases is not None:
+            # Mix runs: split the output into each neuron's exact contribution (for the
+            # monitor's atom view). They sum to the output, so this one pass is also the
+            # snapshot; no separate forward pass is needed.
+            c, const, _ = model.neuron_contributions(self.xin, self.mix)
+            y = (c.sum(0) + const).cpu().numpy()
+            contrib = c.cpu().numpy()
+        else:
+            y = model(self.xin, self.mix)[0].cpu().numpy()
+        err = float(np.mean((y - self.target) ** 2) / (np.mean(self.target ** 2) + 1e-10))
+        snap = dict(step=step, esr=round(err, 6), y=[round(float(v), 4) for v in y])
+        if contrib is not None:
+            shares, rest = blend_shares(self.bases, y, self.target)
+            snap.update(shares=[round(v, 4) for v in shares], unexplained=round(rest, 4))
+            snap["neurons"] = neuron_stats(contrib, self.bases, self.target, y)
+        line = json.dumps(snap)
+        with open(self.path, "a") as f:
+            f.write(line + "\n")
+
+
+def write_progress(run_dir: Path, status: dict) -> None:
+    """Small JSON heartbeat the dashboard reads; replaced atomically."""
+    tmp = run_dir / "progress.json.tmp"
+    tmp.write_text(json.dumps(status))
+    tmp.replace(run_dir / "progress.json")
+
+
+def _safe(s: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_. " else "_" for c in s).strip()
+
+
+def load_student(run_dir: Path) -> tuple[Student, dict]:
+    ck = torch.load(Path(run_dir) / "student.pt", map_location="cpu")
+    m = Student(ck["preset"], n_tones=ck["n_tones"], embed_dim=ck["embed_dim"])
+    m.load_state_dict(ck["state"])
+    return m.eval(), ck
+
+
+def export(run_dir: Path, weights, filename: str, model: Student | None = None) -> Path:
+    """Write a .nam for a blend point and check it against the Rust runtime."""
+    run_dir = Path(run_dir)
+    if model is None:
+        model, _ = load_student(run_dir)
+    model = model.cpu().eval()
+    if weights is not None:
+        w = np.array(weights, np.float64)
+        if len(w) != model.tones.shape[0] or w.sum() <= 0:
+            raise ValueError(f"need {model.tones.shape[0]} non-negative weights")
+        weights = (w / w.sum()).tolist()
+    report = json.loads((run_dir / "report.json").read_text()) if (run_dir / "report.json").exists() else {}
+    meta = dict(name=Path(filename).stem, modeled_by="Abyssal distill",
+                gear_type="amp", tone_type="hi_gain",
+                training=dict(distilled_from=[t["label"] for t in report.get("teachers", [])],
+                              mode=report.get("mode"), blend_weights=weights))
+    nam = model.export(weights, meta)
+    # Loudness metadata in NAM's convention is not computed here; leave it unset.
+    out = run_dir / filename
+    save_nam(nam, out)
+    _verify(model, out, weights)
+    print(f"  exported {out.name}", flush=True)
+    return out
+
+
+def _verify(model: Student, path: Path, weights) -> None:
+    rng = np.random.default_rng(1)
+    x = (0.3 * rng.standard_normal(RATE // 2)).astype(np.float32)
+    y_torch = predict(model, x, weights, torch.device("cpu"))
+    tmp = path.with_suffix(".verify.f32")
+    x.astype("<f4").tofile(tmp)
+    try:
+        import subprocess
+        subprocess.run([str(T.ensure_runner()), "render", str(path), "0", str(tmp), str(tmp) + ".out",
+                        "512", str(T.WARMUP)], check=True, capture_output=True)
+        y_rust = np.fromfile(str(tmp) + ".out", "<f4")
+    finally:
+        tmp.unlink(missing_ok=True)
+        Path(str(tmp) + ".out").unlink(missing_ok=True)
+    err = float(np.max(np.abs(y_rust - y_torch)))
+    if err > 1e-4:
+        raise RuntimeError(f"{path.name}: exported file disagrees with the trained model (max error {err})")
