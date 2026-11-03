@@ -1,58 +1,34 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
    width="64"
-   height="44"
-   viewBox="0 0 64 44"
+   height="40"
+   viewBox="0 0 64 40"
    version="1.1"
-   id="svg16"
+   id="svg10"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
-     id="title2">Field well (9-slice: 16)</title>
+     id="title2">Field well (9-slice: 10)</title>
   <defs
-     id="defs10">
-    <linearGradient
-       id="wf"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#000"
-         stop-opacity=".5"
-         id="stop5" />
-      <stop
-         offset="1"
-         stop-color="#000"
-         stop-opacity=".32"
-         id="stop7" />
-    </linearGradient>
-  </defs>
+     id="defs5" />
   <g
      id="layer1">
     <rect
        id="wellfill"
-       x="0"
-       y="0"
        width="64"
-       height="44"
-       rx="12"
-       fill="url(#wf)" />
+       height="40"
+       rx="8"
+       fill="#000"
+       fill-opacity=".5" />
     <rect
        id="wellrim"
        x=".5"
        y=".5"
        width="63"
-       height="43"
-       rx="11.5"
+       height="39"
+       rx="7.5"
        fill="none"
-       stroke="#ffffff"
+       stroke="#e6f9ff"
        stroke-opacity="0.1" />
-    <path
-       id="welllip"
-       d="M12,43.5 H52"
-       stroke="#fff"
-       stroke-opacity="0.22" />
   </g>
 </svg>

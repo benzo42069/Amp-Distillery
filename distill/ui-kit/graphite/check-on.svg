@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
- width="22" height="22" viewBox="0 0 22 22" version="1.1" inkscape:version="1.2.2" sodipodi:docname="check-on.svg">
+ width="20" height="20" viewBox="0 0 20 20" version="1.1" inkscape:version="1.2.2" sodipodi:docname="check-on.svg">
 <title>Checkbox, on</title>
-<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
-<defs><linearGradient id="kf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86b6ff"/><stop offset="1" stop-color="#528ae0"/></linearGradient></defs>
+<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="kf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#80e6ff"/><stop offset="1" stop-color="#64cce6"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Checkbox on">
-<rect id="kfill" inkscape:label="fill" width="22" height="22" rx="7" fill="url(#kf)"/>
-<rect id="kgloss" inkscape:label="gloss" x="1" y="1" width="20" height="9" rx="4.5" fill="#fff" fill-opacity=".25"/>
-<path id="ktick" inkscape:label="tick" d="M6,11.5 l3.5,3.5 l6.5,-7" fill="none" stroke="#04122b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect id="kfill" inkscape:label="fill" width="20" height="20" rx="6" fill="url(#kf)"/>
+<path id="ktick" inkscape:label="tick" d="M5,10.5 l3.5,3.5 l6,-7" fill="none" stroke="#03141a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 </svg>

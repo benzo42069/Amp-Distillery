@@ -1,5 +1,5 @@
 #!/bin/bash
-# Re-export the Graphite assets after editing them in Inkscape.
+# Re-export the Graphite Ice assets after editing them in Inkscape.
 #   ui-kit/graphite/*.svg        Inkscape documents (edit these)
 #   static/assets/*.svg          plain SVG the dashboard loads (generated, don't edit)
 # Needs Inkscape 1.x on PATH (macOS: /Applications/Inkscape.app/Contents/MacOS/inkscape).

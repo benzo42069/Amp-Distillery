@@ -35,18 +35,18 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x0d0f13, 18, 44);
+scene.fog = new THREE.Fog(0x0a1016, 18, 44);
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 
 const FLOOR = -3.2;
-const grid = new THREE.GridHelper(40, 40, 0x2c3546, 0x161a22);
+const grid = new THREE.GridHelper(40, 40, 0x1f3a48, 0x111c24);
 grid.position.set(0, FLOOR, -12);
 scene.add(grid);
 
 const world = new THREE.Group();
 scene.add(world);
 
-const GOOD = new THREE.Color(0x4cd38a), MID = new THREE.Color(0xf5c04a), BAD = new THREE.Color(0xff6363);
+const GOOD = new THREE.Color(0x59d9a0), MID = new THREE.Color(0xffb547), BAD = new THREE.Color(0xff6b6b);
 function esrColor(e) {
   const lo = Math.log10(0.005), hi = Math.log10(0.5);
   const t = Math.min(1, Math.max(0, (Math.log10(Math.max(e, 1e-6)) - lo) / (hi - lo)));
@@ -99,7 +99,7 @@ function buildTarget(t) {
   scale = AMP / peak;
   targetGroup = new THREE.Group();
   // Bright target ribbon with a soft additive halo, slightly in front of the newest snapshot.
-  targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.035, 0.14), ribbonMat(0xbcd6ff, 0.12, true)));
+  targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.035, 0.14), ribbonMat(0xbff3ff, 0.12, true)));
   targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.04, 0.03), ribbonMat(0xffffff)));
   // Soft filled area under the target.
   const n = t.target.length, step = 2, m = Math.floor(n / step);
@@ -117,19 +117,19 @@ function buildTarget(t) {
   const inPeak = Math.max(...t.input.map(Math.abs), 1e-6);
   const ig = new THREE.BufferGeometry();
   ig.setAttribute("position", new THREE.BufferAttribute(linePositions(t.input, 0.04, -2.75, 0.4 / inPeak), 3));
-  targetGroup.add(new THREE.Line(ig, new THREE.LineBasicMaterial({ color: 0x5b6372 })));
+  targetGroup.add(new THREE.Line(ig, new THREE.LineBasicMaterial({ color: 0x5a6b78 })));
   world.add(targetGroup);
   // Difference bars between target and the newest snapshot.
   const rg = new THREE.BufferGeometry();
   rg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(Math.ceil(n / 4) * 6), 3));
-  residual = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xff6363, transparent: true, opacity: 0.4 }));
+  residual = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xff6b6b, transparent: true, opacity: 0.4 }));
   world.add(residual);
   // The same difference as bars standing on the floor in front of the waves: one quad per bar.
   const nb = Math.ceil(n / BAR_EVERY), bg = new THREE.BufferGeometry(), bidx = [];
   for (let k = 0; k < nb; k++) bidx.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 1, 4 * k + 3, 4 * k + 2);
   bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nb * 12), 3));
   bg.setIndex(bidx);
-  floorBars = new THREE.Mesh(bg, ribbonMat(0xff6363, 0.8));
+  floorBars = new THREE.Mesh(bg, ribbonMat(0xff6b6b, 0.8));
   world.add(floorBars);
   dirty = true;
   $("tLabel").textContent = t.label === "blend" ? "the amps mixed" : t.label;

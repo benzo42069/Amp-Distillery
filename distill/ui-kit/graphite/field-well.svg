@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
- width="64" height="44" viewBox="0 0 64 44" version="1.1" inkscape:version="1.2.2" sodipodi:docname="field-well.svg">
-<title>Field well (9-slice: 16)</title>
-<sodipodi:namedview id="namedview" pagecolor="#0f1115" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
-<defs><linearGradient id="wf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity=".32"/></linearGradient></defs>
+ width="64" height="40" viewBox="0 0 64 40" version="1.1" inkscape:version="1.2.2" sodipodi:docname="field-well.svg">
+<title>Field well (9-slice: 10)</title>
+<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Field well">
-<rect id="wellfill" inkscape:label="well" x="0" y="0" width="64" height="44" rx="12" fill="url(#wf)"/>
-<rect id="wellrim" inkscape:label="rim" x=".5" y=".5" width="63" height="43" rx="11.5" fill="none" stroke="#ffffff" stroke-opacity="0.1"/>
-<path id="welllip" inkscape:label="lower lip" d="M12,43.5 H52" stroke="#fff" stroke-opacity="0.22"/>
+<rect id="wellfill" inkscape:label="well" width="64" height="40" rx="8" fill="#000" fill-opacity=".5"/>
+<rect id="wellrim" inkscape:label="rim" x=".5" y=".5" width="63" height="39" rx="7.5" fill="none" stroke="#e6f9ff" stroke-opacity="0.1"/>
 </g>
 </svg>

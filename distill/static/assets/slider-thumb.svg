@@ -1,146 +1,61 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   width="40"
-   height="32"
-   viewBox="0 0 40 32"
+   width="22"
+   height="30"
+   viewBox="0 0 22 30"
    version="1.1"
-   id="svg39"
+   id="svg19"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
      id="title2">Slider thumb</title>
   <defs
-     id="defs29">
-    <linearGradient
-       id="tbody"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#fff"
-         stop-opacity="0.3"
-         id="stop5" />
-      <stop
-         offset=".45"
-         stop-color="#fff"
-         stop-opacity=".035"
-         id="stop7" />
-      <stop
-         offset="1"
-         stop-color="#fff"
-         stop-opacity=".055"
-         id="stop9" />
-    </linearGradient>
-    <linearGradient
-       id="tsheen"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#ffffff"
-         stop-opacity="0.45"
-         id="stop12" />
-      <stop
-         offset="1"
-         stop-color="#ffffff"
-         stop-opacity="0"
-         id="stop14" />
-    </linearGradient>
-    <linearGradient
-       id="trim"
-       x1="0"
-       y1="0"
-       x2="1"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#ffffff"
-         stop-opacity="0.75"
-         id="stop17" />
-      <stop
-         offset=".28"
-         stop-color="#ffffff"
-         stop-opacity=".12"
-         id="stop19" />
-      <stop
-         offset=".7"
-         stop-color="#ffffff"
-         stop-opacity=".05"
-         id="stop21" />
-      <stop
-         offset="1"
-         stop-color="#ffffff"
-         stop-opacity="0.42"
-         id="stop23" />
-    </linearGradient>
+     id="defs13">
     <filter
        id="tshadow"
-       x="-0.15"
-       y="-0.2"
-       width="1.3"
-       height="1.4">
+       x="-0.25714286"
+       y="-0.16363636"
+       width="1.5142857"
+       height="1.3272727">
       <feGaussianBlur
-         stdDeviation="2"
-         id="feGaussianBlur26" />
+         stdDeviation="1.5"
+         id="feGaussianBlur5" />
     </filter>
+    <linearGradient
+       id="tf"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#ffffff"
+         id="stop8" />
+      <stop
+         offset="1"
+         stop-color="#d9e4ea"
+         id="stop10" />
+    </linearGradient>
   </defs>
   <g
      id="layer1">
     <rect
-       id="rect31"
+       id="rect15"
        x="4"
-       y="6"
-       width="32"
-       height="24"
-       rx="12"
+       y="5"
+       width="14"
+       height="22"
+       rx="4"
        fill="#000"
        fill-opacity=".55"
        filter="url(#tshadow)" />
     <rect
-       id="ttint"
-       x="3"
+       id="tbody"
+       x="4"
        y="3"
-       width="34"
-       height="24"
-       rx="12"
-       fill="#c9d0da"
-       fill-opacity="0.55" />
-    <rect
-       id="tbodyfill"
-       x="3"
-       y="3"
-       width="34"
-       height="24"
-       rx="12"
-       fill="url(#tbody)" />
-    <path
-       id="tsheenpath"
-       d="M10.2,5 H29.8 Q34.6,6 33.4,7.800000000000001 Q20.0,15 6.6,7.800000000000001 Q5.4,6 10.2,5 Z"
-       fill="url(#tsheen)" />
-    <rect
-       id="tinner"
-       x="4.5"
-       y="4.5"
-       width="31"
-       height="21"
-       rx="10.5"
-       fill="none"
-       stroke="#000"
-       stroke-opacity=".35"
-       stroke-width="1" />
-    <rect
-       id="trimrect"
-       x="3.5"
-       y="3.5"
-       width="33"
-       height="23"
-       rx="11.5"
-       fill="none"
-       stroke="url(#trim)"
-       stroke-width="1.2" />
+       width="14"
+       height="22"
+       rx="4"
+       fill="url(#tf)" />
   </g>
 </svg>

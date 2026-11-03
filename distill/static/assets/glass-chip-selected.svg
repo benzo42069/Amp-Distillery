@@ -4,13 +4,13 @@
    height="64"
    viewBox="0 0 64 64"
    version="1.1"
-   id="svg35"
+   id="svg27"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
-     id="title2">Glass chip, selected (9-slice: 20)</title>
+     id="title2">Glass chip, selected (9-slice: 12)</title>
   <defs
-     id="defs26">
+     id="defs19">
     <linearGradient
        id="sbody"
        x1="0"
@@ -19,63 +19,41 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#fff"
-         stop-opacity="0.12"
+         stop-color="#e6f9ff"
+         stop-opacity="0.07"
          id="stop5" />
       <stop
-         offset=".45"
-         stop-color="#fff"
-         stop-opacity=".035"
+         offset="1"
+         stop-color="#e6f9ff"
+         stop-opacity="0.02"
          id="stop7" />
-      <stop
-         offset="1"
-         stop-color="#fff"
-         stop-opacity=".055"
-         id="stop9" />
     </linearGradient>
     <linearGradient
-       id="ssheen"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#bcd6ff"
-         stop-opacity="0.26"
-         id="stop12" />
-      <stop
-         offset="1"
-         stop-color="#bcd6ff"
-         stop-opacity="0"
-         id="stop14" />
-    </linearGradient>
-    <linearGradient
-       id="srim"
+       id="sedge"
        x1="0"
        y1="0"
        x2="1"
        y2="1">
       <stop
          offset="0"
-         stop-color="#bcd6ff"
-         stop-opacity="0.9"
-         id="stop17" />
+         stop-color="#e6f9ff"
+         stop-opacity="0.6"
+         id="stop10" />
       <stop
-         offset=".28"
-         stop-color="#bcd6ff"
-         stop-opacity=".12"
-         id="stop19" />
+         offset=".3"
+         stop-color="#e6f9ff"
+         stop-opacity=".09"
+         id="stop12" />
       <stop
-         offset=".7"
-         stop-color="#bcd6ff"
+         offset=".75"
+         stop-color="#e6f9ff"
          stop-opacity=".05"
-         id="stop21" />
+         id="stop14" />
       <stop
          offset="1"
-         stop-color="#bcd6ff"
-         stop-opacity="0.55"
-         id="stop23" />
+         stop-color="#6fe3ff"
+         stop-opacity="0.7"
+         id="stop16" />
     </linearGradient>
   </defs>
   <g
@@ -86,50 +64,43 @@
        y="0"
        width="64"
        height="64"
-       rx="14"
-       fill="#24344d"
-       fill-opacity="0.75" />
+       rx="10"
+       fill="#1b2e36"
+       fill-opacity="0.8" />
     <rect
        id="sbodyfill"
        x="0"
        y="0"
        width="64"
        height="64"
-       rx="14"
+       rx="10"
        fill="url(#sbody)" />
     <rect
-       id="sglow"
-       x="0"
-       y="0"
+       id="swash"
        width="64"
        height="64"
-       rx="14"
-       fill="#5d9dff"
-       fill-opacity=".08" />
-    <path
-       id="ssheenpath"
-       d="M8.4,2 H55.6 Q61.2,3 59.8,7.2 Q32.0,18 4.2,7.2 Q2.8000000000000003,3 8.4,2 Z"
-       fill="url(#ssheen)" />
+       rx="10"
+       fill="#6fe3ff"
+       fill-opacity=".07" />
     <rect
-       id="sinner"
-       x="1.5"
-       y="1.5"
-       width="61"
-       height="61"
-       rx="12.5"
-       fill="none"
-       stroke="#000"
-       stroke-opacity=".35"
-       stroke-width="1" />
-    <rect
-       id="srimrect"
-       x="0.5"
-       y="0.5"
+       id="sline"
+       x=".5"
+       y=".5"
        width="63"
        height="63"
-       rx="13.5"
+       rx="9.5"
        fill="none"
-       stroke="url(#srim)"
+       stroke="#6fe3ff"
+       stroke-opacity=".45" />
+    <rect
+       id="sedgerect"
+       x="0.6"
+       y="0.6"
+       width="62.8"
+       height="62.8"
+       rx="9.4"
+       fill="none"
+       stroke="url(#sedge)"
        stroke-width="1.2" />
   </g>
 </svg>

@@ -254,6 +254,9 @@ async function refreshRuns() {
     S.runs = j.runs;
     S.running = j.running;
   } catch { return; }
+  // Pick the newest run before drawing the list, so it is highlighted on the first draw.
+  const pickFirst = !S.selected && S.runs.length > 0;
+  if (pickFirst) S.selected = S.runs[0].name;
   const list = $("#runList");
   list.replaceChildren();
   if (!S.runs.length) list.append(el("div", { class: "empty" }, "No runs yet."));
@@ -267,7 +270,7 @@ async function refreshRuns() {
        el("span", { class: "rm2" }, el("span", {}, `${r.mode || ""} · ${r.teachers.length} model${r.teachers.length === 1 ? "" : "s"}`),
          el("span", { class: "pill " + cls }, text))));
   }
-  if (!S.selected && S.runs.length) { S.selected = S.runs[0].name; refreshDetail(); }
+  if (pickFirst) refreshDetail();
   if (S.picked.length) autoName();
   validate();
 }
@@ -483,8 +486,7 @@ function chart(log, steps, labels, mode) {
       add("path", { d: `${d}L${x(last[0]).toFixed(1)},${H - B}L${x(s.pts[0][0]).toFixed(1)},${H - B}Z`, fill: "url(#chartFill)" });
     }
     add("path", { d, class: "ln", stroke: color });
-    add("circle", { cx: x(last[0]), cy: y(last[1]), r: 8, fill: color, opacity: 0.25 });
-    add("circle", { cx: x(last[0]), cy: y(last[1]), r: 4, fill: color, stroke: "#fff", "stroke-width": 1.5 });
+    add("circle", { cx: x(last[0]), cy: y(last[1]), r: 4.5, fill: color, stroke: "var(--bg)", "stroke-width": 2 });
   });
   return svg;
 }

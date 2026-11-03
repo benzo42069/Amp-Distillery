@@ -51,8 +51,9 @@ Drag to orbit, scroll to zoom. The monitor redraws only as often as needed, so i
 competes as little as possible with training for the GPU. three.js 0.170 is bundled
 in `static/vendor/`, so it works offline.
 
-**Look:** the dashboard and monitor use the dark Graphite style. Its glass panels, buttons,
-icons and backdrop are Inkscape drawings in `ui-kit/`; see `ui-kit/README.md` to edit them.
+**Look:** the dashboard and monitor use the dark Graphite Ice style, set in the bundled Geist
+fonts. Its glass panels, buttons, icons and backdrop are Inkscape drawings in `ui-kit/`; see
+`ui-kit/README.md` to edit them.
 
 One run trains at a time. Closing the dashboard does not stop a run already training.
 Training uses the M4's GPU (PyTorch "mps") automatically.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#07080a">
+<meta name="theme-color" content="#06090c">
 <title>Distill Monitor</title>
 <link rel="stylesheet" href="/static/styles.css">
 <style>
@@ -17,26 +17,26 @@
   /* Floating glass HUD */
   .hud { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; pointer-events: none; }
   .hud > * { pointer-events: auto; }
-  .chip { border-radius: 18px; }
-  .chip::before { border-image: url(/static/assets/glass-chip.svg) 20 fill / 20px stretch; }
+  .chip { border-radius: 10px; }
+  .chip::before { border-image: url(/static/assets/glass-chip.svg) 12 fill / 12px stretch; }
   .who { padding: 12px 16px; display: grid; align-content: center; gap: 6px; min-width: 0; max-width: 340px; }
-  .title { font-size: 16px; font-weight: 650; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { font-size: 16px; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
   .who .pill { justify-self: start; }
-  .pill.stopped { color: var(--bad); background: rgba(255,99,99,.12); box-shadow: inset 0 0 0 1px rgba(255,99,99,.4); }
+  .pill.stopped { color: var(--bad); background: rgba(255,107,107,.12); box-shadow: inset 0 0 0 1px rgba(255,107,107,.4); }
   .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 2px 26px; padding: 12px 18px 14px; align-content: center; }
   .stats .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
-  .stats .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .stats .v { font-size: 20px; font-weight: 500; font-family: var(--mono); letter-spacing: -.01em; }
   .stats .esr .v { font-family: var(--mono); font-size: 19px; color: var(--accent); }
   .stats .q { font-size: 11px; min-height: 15px; }
-  .stats .bar { grid-column: 1 / -1; height: 8px; margin-top: 8px; }
-  .stats .bar > div { border-image-width: 4px; }
+  .stats .bar { grid-column: 1 / -1; height: 4px; margin-top: 10px; }
+  .stats .bar > div { border-image-width: 2px; }
   .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .tools button[aria-expanded="true"]::before { border-image-source: url(/static/assets/glass-pill-hover.svg); }
+  .tools button[aria-expanded="true"]::before { border-image-source: url(/static/assets/glass-button-hover.svg); }
 
   .legend { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center;
     color: var(--muted); font-size: 12px; padding: 10px 16px; max-width: calc(100% - 32px); }
-  .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 7px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 1px; vertical-align: middle; margin-right: 7px; }
   .legend .hint { color: var(--faint); }
 
   /* Log drawer: closed by default, slides in over the scene */
@@ -47,7 +47,6 @@
   .drawer h2 { display: flex; gap: 8px; align-items: center; }
   .drawer h2 .i { width: 16px; height: 16px; color: var(--accent); }
   .icon-btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
-  .icon-btn::before { border-image-width: 17px !important; }
   #log { flex: 1; overflow: auto; margin: 0 12px 12px; padding: 12px 14px; border-radius: 14px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
     font: 11.5px/1.6 var(--mono); white-space: pre-wrap; color: #c9cfd8; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.14) transparent; }
   #log .best { color: var(--good); } #log .err { color: var(--bad); } #log .dim { color: var(--faint); }
@@ -96,10 +95,10 @@
   </div>
 
   <div class="chip legend">
-    <span><i style="background:#fff;box-shadow:0 0 6px #fff"></i>Target (<span id="tLabel">the amps</span>)</span>
-    <span><i style="background:linear-gradient(90deg,#ff6363,#f5c04a,#4cd38a)"></i>Your model, newest in front</span>
-    <span><i style="background:#ff6363"></i>Difference</span>
-    <span><i style="background:#5b6372"></i>Dry input</span>
+    <span><i style="background:#fff;box-shadow:0 0 6px #bff3ff"></i>Target (<span id="tLabel">the amps</span>)</span>
+    <span><i style="background:linear-gradient(90deg,#ff6b6b,#ffb547,#59d9a0)"></i>Your model, newest in front</span>
+    <span><i style="background:#ff6b6b"></i>Difference</span>
+    <span><i style="background:#5a6b78"></i>Dry input</span>
     <span class="hint">Drag to orbit · scroll to zoom · Esc for dashboard</span>
   </div>
 

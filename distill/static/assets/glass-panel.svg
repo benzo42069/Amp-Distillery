@@ -4,13 +4,13 @@
    height="200"
    viewBox="0 0 200 200"
    version="1.1"
-   id="svg38"
+   id="svg29"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
-     id="title2">Glass panel (9-slice: 72, outset 36)</title>
+     id="title2">Glass panel (9-slice: 52, outset 36)</title>
   <defs
-     id="defs29">
+     id="defs22">
     <linearGradient
        id="pbody"
        x1="0"
@@ -19,63 +19,41 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#fff"
-         stop-opacity="0.1"
+         stop-color="#e6f9ff"
+         stop-opacity="0.05"
          id="stop5" />
       <stop
-         offset=".45"
-         stop-color="#fff"
-         stop-opacity=".035"
+         offset="1"
+         stop-color="#e6f9ff"
+         stop-opacity="0.02"
          id="stop7" />
-      <stop
-         offset="1"
-         stop-color="#fff"
-         stop-opacity=".055"
-         id="stop9" />
     </linearGradient>
     <linearGradient
-       id="psheen"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
-      <stop
-         offset="0"
-         stop-color="#ffffff"
-         stop-opacity="0.26"
-         id="stop12" />
-      <stop
-         offset="1"
-         stop-color="#ffffff"
-         stop-opacity="0"
-         id="stop14" />
-    </linearGradient>
-    <linearGradient
-       id="prim"
+       id="pedge"
        x1="0"
        y1="0"
        x2="1"
        y2="1">
       <stop
          offset="0"
-         stop-color="#ffffff"
-         stop-opacity="0.75"
-         id="stop17" />
+         stop-color="#e6f9ff"
+         stop-opacity="0.5"
+         id="stop10" />
       <stop
-         offset=".28"
-         stop-color="#ffffff"
-         stop-opacity=".12"
-         id="stop19" />
+         offset=".3"
+         stop-color="#e6f9ff"
+         stop-opacity=".09"
+         id="stop12" />
       <stop
-         offset=".7"
-         stop-color="#ffffff"
+         offset=".75"
+         stop-color="#e6f9ff"
          stop-opacity=".05"
-         id="stop21" />
+         id="stop14" />
       <stop
          offset="1"
-         stop-color="#ffffff"
-         stop-opacity="0.42"
-         id="stop23" />
+         stop-color="#6fe3ff"
+         stop-opacity="0.35"
+         id="stop16" />
     </linearGradient>
     <filter
        id="pshadow"
@@ -85,7 +63,7 @@
        height="1.4067797">
       <feGaussianBlur
          stdDeviation="10"
-         id="feGaussianBlur26" />
+         id="feGaussianBlur19" />
     </filter>
   </defs>
   <g
@@ -96,7 +74,7 @@
        y="48"
        width="116"
        height="118"
-       rx="24"
+       rx="14"
        fill="#000"
        fill-opacity=".6"
        filter="url(#pshadow)" />
@@ -106,41 +84,26 @@
        y="36"
        width="128"
        height="128"
-       rx="24"
-       fill="#14161b"
-       fill-opacity="0.62" />
+       rx="14"
+       fill="#0f151b"
+       fill-opacity="0.72" />
     <rect
        id="pbodyfill"
        x="36"
        y="36"
        width="128"
        height="128"
-       rx="24"
+       rx="14"
        fill="url(#pbody)" />
-    <path
-       id="psheenpath"
-       d="M50.4,38 H149.6 Q159.2,39 156.8,49.6 Q100.0,70 43.2,49.6 Q40.8,39 50.4,38 Z"
-       fill="url(#psheen)" />
     <rect
-       id="pinner"
-       x="37.5"
-       y="37.5"
-       width="125"
-       height="125"
-       rx="22.5"
+       id="pedgerect"
+       x="36.6"
+       y="36.6"
+       width="126.8"
+       height="126.8"
+       rx="13.4"
        fill="none"
-       stroke="#000"
-       stroke-opacity=".35"
-       stroke-width="1" />
-    <rect
-       id="primrect"
-       x="36.5"
-       y="36.5"
-       width="127"
-       height="127"
-       rx="23.5"
-       fill="none"
-       stroke="url(#prim)"
+       stroke="url(#pedge)"
        stroke-width="1.2" />
   </g>
 </svg>

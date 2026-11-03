@@ -5,104 +5,105 @@
 <sodipodi:namedview id="namedview" pagecolor="#07080a" inkscape:pagecheckerboard="false"/>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Sheet (linked assets)">
 <image xlink:href="graphite/backdrop.svg" x="0" y="0" width="1080" height="1520" preserveAspectRatio="xMidYMid slice"/>
-<text x="48" y="72" style="font-family:Inter;font-size:13px;font-weight:600;fill:#5d9dff;letter-spacing:2.2px;text-anchor:start">DISTILL · UI KIT · PRODUCTION</text>
-<text x="48" y="128" style="font-family:Inter;font-size:50px;font-weight:600;fill:#f2f4f7;letter-spacing:-1px;text-anchor:start">Graphite assets</text>
-<text x="48" y="166" style="font-family:Inter;font-size:15px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:start">Every file shown at 2×. Edit in graphite/, then run export.sh. Numbers are the 9-slice insets used in styles.css.</text>
-<text x="48" y="222" style="font-family:Inter;font-size:12px;font-weight:600;fill:#99a0ab;letter-spacing:1.8px;text-anchor:start">GLASS FRAMES</text>
+<text x="48" y="72" style="font-family:Geist;font-size:13px;font-weight:600;fill:#6fe3ff;letter-spacing:2.2px;text-anchor:start">DISTILL · UI KIT · PRODUCTION</text>
+<text x="48" y="128" style="font-family:Geist;font-size:50px;font-weight:600;fill:#eef5f8;letter-spacing:-1px;text-anchor:start">Graphite Ice assets</text>
+<text x="48" y="166" style="font-family:Geist;font-size:15px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:start">Every file shown at 2×. Edit in graphite/, then run export.sh. Numbers are the 9-slice insets used in styles.css.</text>
+<text x="48" y="222" style="font-family:Geist;font-size:12px;font-weight:600;fill:#93a3ad;letter-spacing:1.8px;text-anchor:start">GLASS FRAMES</text>
 <image xlink:href="graphite/glass-panel.svg" x="48" y="240" width="400" height="400" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-panel.svg"/>
-<text x="48" y="660" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">glass-panel.svg</text>
-<text x="48" y="677" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 72 · outset 36</text>
+<text x="48" y="660" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">glass-panel.svg</text>
+<text x="48" y="677" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 52 · outset 36</text>
 <image xlink:href="graphite/glass-chip.svg" x="488" y="240" width="128" height="128" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-chip.svg"/>
-<text x="488" y="388" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">glass-chip.svg</text>
-<text x="488" y="405" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 20</text>
+<text x="488" y="388" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">glass-chip.svg</text>
+<text x="488" y="405" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
 <image xlink:href="graphite/glass-chip-selected.svg" x="656" y="240" width="128" height="128" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-chip-selected.svg"/>
-<text x="656" y="388" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">glass-chip-selected.svg</text>
-<text x="656" y="405" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 20</text>
-<image xlink:href="graphite/glass-pill.svg" x="488" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-pill.svg"/>
-<text x="488" y="528" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">glass-pill.svg</text>
-<text x="488" y="545" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 20</text>
-<image xlink:href="graphite/glass-pill-hover.svg" x="680" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-pill-hover.svg"/>
-<text x="680" y="528" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">-hover</text>
-<text x="680" y="545" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 20</text>
-<image xlink:href="graphite/glass-pill-pressed.svg" x="872" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-pill-pressed.svg"/>
-<text x="872" y="528" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">-pressed</text>
-<text x="872" y="545" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 20</text>
-<image xlink:href="graphite/field-well.svg" x="488" y="570" width="128" height="88" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/field-well.svg"/>
-<text x="488" y="678" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">field-well.svg</text>
-<text x="488" y="695" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 16</text>
-<image xlink:href="graphite/field-well-focus.svg" x="656" y="570" width="128" height="88" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/field-well-focus.svg"/>
-<text x="656" y="678" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">-focus</text>
-<text x="656" y="695" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 16</text>
-<text x="48" y="742" style="font-family:Inter;font-size:12px;font-weight:600;fill:#99a0ab;letter-spacing:1.8px;text-anchor:start">BUTTONS AND CONTROLS</text>
-<image xlink:href="graphite/btn-primary.svg" x="48" y="760" width="208" height="128" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary.svg"/>
-<text x="48" y="908" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">btn-primary.svg</text>
-<text x="48" y="925" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 32 · outset 12</text>
-<image xlink:href="graphite/btn-primary-hover.svg" x="288" y="760" width="208" height="128" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary-hover.svg"/>
-<text x="288" y="908" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">-hover</text>
-<image xlink:href="graphite/btn-primary-pressed.svg" x="528" y="760" width="208" height="128" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary-pressed.svg"/>
-<text x="528" y="908" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">-pressed</text>
-<image xlink:href="graphite/progress-fill.svg" x="768" y="800" width="160" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/progress-fill.svg"/>
-<text x="768" y="868" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">progress-fill.svg</text>
-<text x="768" y="885" style="font-family:DejaVu Sans Mono;font-size:11px;font-weight:400;fill:#6b7280;letter-spacing:0px;text-anchor:start">slice 6</text>
-<image xlink:href="graphite/slider-thumb.svg" x="48" y="950" width="80" height="64" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/slider-thumb.svg"/>
-<text x="48" y="1034" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">slider-thumb.svg</text>
-<image xlink:href="graphite/check-off.svg" x="220" y="960" width="44" height="44" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/check-off.svg"/>
-<text x="220" y="1024" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">check-off.svg</text>
-<image xlink:href="graphite/check-on.svg" x="360" y="960" width="44" height="44" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/check-on.svg"/>
-<text x="360" y="1024" style="font-family:Inter;font-size:12.5px;font-weight:500;fill:#f2f4f7;letter-spacing:0px;text-anchor:start">check-on.svg</text>
-<text x="48" y="1110" style="font-family:Inter;font-size:12px;font-weight:600;fill:#99a0ab;letter-spacing:1.8px;text-anchor:start">ICONS · 24 px grid, 1.75 stroke, drawn black, tinted by CSS mask</text>
-<rect x="48" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="656" y="388" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">glass-chip-selected.svg</text>
+<text x="656" y="405" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
+<image xlink:href="graphite/glass-button.svg" x="488" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-button.svg"/>
+<text x="488" y="528" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">glass-button.svg</text>
+<text x="488" y="545" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
+<image xlink:href="graphite/glass-button-hover.svg" x="680" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-button-hover.svg"/>
+<text x="680" y="528" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">-hover</text>
+<text x="680" y="545" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
+<image xlink:href="graphite/glass-button-pressed.svg" x="872" y="428" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/glass-button-pressed.svg"/>
+<text x="872" y="528" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">-pressed</text>
+<text x="872" y="545" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
+<image xlink:href="graphite/field-well.svg" x="488" y="570" width="128" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/field-well.svg"/>
+<text x="488" y="670" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">field-well.svg</text>
+<text x="488" y="687" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 10</text>
+<image xlink:href="graphite/field-well-focus.svg" x="656" y="570" width="128" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/field-well-focus.svg"/>
+<text x="656" y="670" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">-focus</text>
+<text x="656" y="687" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 10</text>
+<text x="48" y="742" style="font-family:Geist;font-size:12px;font-weight:600;fill:#93a3ad;letter-spacing:1.8px;text-anchor:start">BUTTONS AND CONTROLS</text>
+<image xlink:href="graphite/btn-primary.svg" x="48" y="780" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary.svg"/>
+<text x="48" y="880" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">btn-primary.svg</text>
+<text x="48" y="897" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 12</text>
+<image xlink:href="graphite/btn-primary-hover.svg" x="240" y="780" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary-hover.svg"/>
+<text x="240" y="880" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">-hover</text>
+<image xlink:href="graphite/btn-primary-pressed.svg" x="432" y="780" width="160" height="80" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/btn-primary-pressed.svg"/>
+<text x="432" y="880" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">-pressed</text>
+<image xlink:href="graphite/progress-fill.svg" x="640" y="810" width="160" height="24" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/progress-fill.svg"/>
+<text x="640" y="854" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">progress-fill.svg</text>
+<text x="640" y="871" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">slice 3</text>
+<image xlink:href="graphite/slider-thumb.svg" x="48" y="940" width="44" height="60" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/slider-thumb.svg"/>
+<text x="48" y="1020" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">slider-thumb.svg</text>
+<text x="48" y="1037" style="font-family:Geist Mono;font-size:11px;font-weight:400;fill:#62717b;letter-spacing:0px;text-anchor:start">centre line from CSS</text>
+<image xlink:href="graphite/check-off.svg" x="240" y="950" width="40" height="40" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/check-off.svg"/>
+<text x="240" y="1010" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">check-off.svg</text>
+<image xlink:href="graphite/check-on.svg" x="400" y="950" width="40" height="40" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/check-on.svg"/>
+<text x="400" y="1010" style="font-family:Geist;font-size:12.5px;font-weight:500;fill:#eef5f8;letter-spacing:0px;text-anchor:start">check-on.svg</text>
+<text x="48" y="1110" style="font-family:Geist;font-size:12px;font-weight:600;fill:#93a3ad;letter-spacing:1.8px;text-anchor:start">ICONS · 24 px grid, 1.75 stroke, drawn black, tinted by CSS mask</text>
+<rect x="48" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/add.svg" x="68" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/add.svg"/>
-<text x="92" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">add</text>
-<rect x="158" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="92" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">add</text>
+<rect x="158" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/back.svg" x="178" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/back.svg"/>
-<text x="202" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">back</text>
-<rect x="268" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="202" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">back</text>
+<rect x="268" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/blend.svg" x="288" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/blend.svg"/>
-<text x="312" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">blend</text>
-<rect x="378" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="312" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">blend</text>
+<rect x="378" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/cancel.svg" x="398" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/cancel.svg"/>
-<text x="422" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">cancel</text>
-<rect x="488" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="422" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">cancel</text>
+<rect x="488" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/check.svg" x="508" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/check.svg"/>
-<text x="532" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">check</text>
-<rect x="598" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="532" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">check</text>
+<rect x="598" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/chevron.svg" x="618" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/chevron.svg"/>
-<text x="642" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">chevron</text>
-<rect x="708" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="642" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">chevron</text>
+<rect x="708" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/chevron-right.svg" x="728" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/chevron-right.svg"/>
-<text x="752" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">chevron-right</text>
-<rect x="818" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="752" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">chevron-right</text>
+<rect x="818" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/download.svg" x="838" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/download.svg"/>
-<text x="862" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">download</text>
-<rect x="928" y="1132" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="862" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">download</text>
+<rect x="928" y="1132" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/external.svg" x="948" y="1152" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/external.svg"/>
-<text x="972" y="1242" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">external</text>
-<rect x="48" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="972" y="1242" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">external</text>
+<rect x="48" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/folder.svg" x="68" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/folder.svg"/>
-<text x="92" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">folder</text>
-<rect x="158" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="92" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">folder</text>
+<rect x="158" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/log.svg" x="178" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/log.svg"/>
-<text x="202" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">log</text>
-<rect x="268" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="202" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">log</text>
+<rect x="268" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/monitor.svg" x="288" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/monitor.svg"/>
-<text x="312" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">monitor</text>
-<rect x="378" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="312" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">monitor</text>
+<rect x="378" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/pause.svg" x="398" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/pause.svg"/>
-<text x="422" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">pause</text>
-<rect x="488" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="422" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">pause</text>
+<rect x="488" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/play.svg" x="508" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/play.svg"/>
-<text x="532" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">play</text>
-<rect x="598" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="532" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">play</text>
+<rect x="598" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/remove.svg" x="618" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/remove.svg"/>
-<text x="642" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">remove</text>
-<rect x="708" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="642" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">remove</text>
+<rect x="708" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/search.svg" x="728" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/search.svg"/>
-<text x="752" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">search</text>
-<rect x="818" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="752" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">search</text>
+<rect x="818" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/stop.svg" x="838" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/stop.svg"/>
-<text x="862" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">stop</text>
-<rect x="928" y="1282" width="88" height="88" rx="20" fill="#f2f4f7"/>
+<text x="862" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">stop</text>
+<rect x="928" y="1282" width="88" height="88" rx="14" fill="#eef5f8"/>
 <image xlink:href="graphite/icons/wave.svg" x="948" y="1302" width="48" height="48" preserveAspectRatio="xMidYMid meet" inkscape:label="graphite/icons/wave.svg"/>
-<text x="972" y="1392" style="font-family:Inter;font-size:11.5px;font-weight:400;fill:#99a0ab;letter-spacing:0px;text-anchor:middle">wave</text>
+<text x="972" y="1392" style="font-family:Geist;font-size:11.5px;font-weight:400;fill:#93a3ad;letter-spacing:0px;text-anchor:middle">wave</text>
 </g></svg>
