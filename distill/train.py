@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from . import shaping as S
 from . import teachers as T
 from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
 from .audio import read_wav, rms_db, write_wav
@@ -29,7 +30,7 @@ DEFAULTS = dict(
     mode="mix", student="standard", steps=12000, batch=16, segment=8192, lr=0.004,
     lr_final=0.00005, preemph=0.85, embed_dim=8, validation_fraction=0.1,
     normalize_loudness=True, target_rms_db=-18.0, calibrate_input_dbu=None,
-    eval_every=500, seed=0, device="auto", exports=[],
+    eval_every=500, seed=0, device="auto", exports=[], align=True, crossovers=None,
 )
 
 
@@ -59,6 +60,9 @@ def load_recipe(path: str | Path) -> dict:
     for t in r["teachers"]:
         t.setdefault("weight", 1.0)
         t.setdefault("label", Path(t["path"]).stem)
+        t["drive_db"] = float(t.get("drive_db", 0.0))
+        if abs(t["drive_db"]) > S.MAX_DRIVE_DB:
+            raise ValueError(f"drive_db must be within ±{S.MAX_DRIVE_DB:g} dB")
     return r
 
 
@@ -114,8 +118,9 @@ def prepare(r: dict, run_dir: Path) -> dict:
         info = T.describe(p)
         if info["sample_rate"] not in (None, RATE):
             raise ValueError(f"{p} is not a 48 kHz model")
-        gain = T.input_gain_db(info["input_level_dbu"], r["calibrate_input_dbu"])
-        jobs.append(dict(path=str(p), gain_db=gain, label=t["label"], weight=float(t["weight"]), info=info))
+        gain = T.input_gain_db(info["input_level_dbu"], r["calibrate_input_dbu"]) + t["drive_db"]
+        jobs.append(dict(path=str(p), gain_db=gain, drive_db=t["drive_db"], label=t["label"],
+                         weight=float(t["weight"]), band_weights=t.get("band_weights"), info=info))
     print(f"Rendering {len(jobs)} teacher(s) on {len(x) / RATE:.1f} s of input...", flush=True)
     done, lock = [], threading.Lock()
 
@@ -137,33 +142,64 @@ def prepare(r: dict, run_dir: Path) -> dict:
         j["level_gain_db"] = 20 * math.log10(g)
         gains.append(np.float32(g))
     ys = [y * g for y, g in zip(ys, gains)]
+    mix = r["mode"] == "mix"
+
+    # Line the amps up in time and polarity so mixing them does not thin the sound out.
+    offsets = None
+    if mix and r["align"] and len(jobs) > 1:
+        ref = int(np.argmax([j["weight"] for j in jobs]))
+        offsets = S.align([y[:n_train] for y in ys], ref)
+        ys = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(ys, offsets)]
+        for j, o in zip(jobs, offsets):
+            j["alignment"] = o
+        print("Aligned: " + ", ".join(f"{j['label']} {o['delay']} samples{' inverted' if o['polarity'] < 0 else ''}"
+                                      for j, o in zip(jobs, offsets)), flush=True)
 
     if val_in is not None:
         xv, vtag = val_in
         print("Rendering teachers on the validation input...", flush=True)
         yv = [y * g for y, g in zip(T.render_many(jobs, xv, cache, vtag), gains)]
+        if offsets:
+            yv = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(yv, offsets)]
     else:
         xv, yv = x[n_train:], [y[n_train:] for y in ys]
     x, ys = x[:n_train], [y[:n_train] for y in ys]
 
-    if r["mode"] == "mix":
+    if mix:
         w = np.array([j["weight"] for j in jobs], np.float32)
         w = w / w.sum()
-        t = sum(wi * y for wi, y in zip(w, ys))
-        tv = sum(wi * y for wi, y in zip(w, yv))
+        if any(j["band_weights"] is not None for j in jobs):
+            irs = S.band_irs(r["crossovers"] or S.DEFAULT_CROSSOVERS)
+            # An amp without its own band weights uses its overall weight in every band, on the
+            # same scale as the band weights it sits next to.
+            bw = [j["band_weights"] if j["band_weights"] is not None else [j["weight"]] * len(irs) for j in jobs]
+            t, band_gains = S.band_mix(ys, bw, irs)
+            tv, _ = S.band_mix(yv, bw, irs, band_gains)
+            print("Band levels kept: " + ", ".join(f"{20 * math.log10(g):+.1f} dB" for g in band_gains), flush=True)
+            totals = np.array(bw, np.float64).sum(axis=0)
+            for j, b in zip(jobs, bw):
+                j["band_mix"] = [float(v / s) for v, s in zip(b, totals)]
+        else:
+            t = sum(wi * y for wi, y in zip(w, ys))
+            tv = sum(wi * y for wi, y in zip(w, yv))
         fix = np.float32(10 ** ((r["target_rms_db"] - rms_db(t)) / 20)) if r["normalize_loudness"] else 1.0
         targets, val_targets = [t * fix], [tv * fix]
         for j, wi in zip(jobs, w):
             j["mix_weight"] = float(wi)
         # The monitor shows each teacher on the same short excerpt as the target, scaled so
         # that target == sum(weight_i * teacher_i). Only the excerpt is kept, not whole renders.
+        # A band blend is not a plain weighted sum, so its goal per teacher is the average of
+        # that teacher's band shares, and the monitor's fit reports the rest as unexplained.
+        goal = [float(np.mean(j["band_mix"])) if "band_mix" in j else float(wi) for j, wi in zip(jobs, w)]
         s = pick_excerpt(targets[0], SNAPSHOT_LEN)
-        excerpt = dict(start=s, teachers=[dict(label=j["label"], weight=float(wi), y=y[s:s + SNAPSHOT_LEN] * fix)
-                                          for j, wi, y in zip(jobs, w, ys)])
+        excerpt = dict(start=s, teachers=[dict(label=j["label"], weight=g, y=y[s:s + SNAPSHOT_LEN] * fix)
+                                          for j, g, y in zip(jobs, goal, ys)])
     else:
         targets, val_targets, excerpt = ys, yv, None
     for j in jobs:
         j.pop("info")
+        if j["band_weights"] is None:
+            j.pop("band_weights")
     return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt)
 
 
