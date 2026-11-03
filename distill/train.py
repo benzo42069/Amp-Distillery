@@ -19,6 +19,7 @@ import numpy as np
 import torch
 
 from . import teachers as T
+from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
 from .audio import read_wav, rms_db, write_wav
 from .student import Student, save_nam
 
@@ -53,6 +54,8 @@ def load_recipe(path: str | Path) -> dict:
         raise ValueError("mode must be 'mix' or 'morph'")
     if not r.get("teachers"):
         raise ValueError("recipe has no teachers")
+    if len(r["teachers"]) > MAX_TEACHERS:
+        raise ValueError(f"recipe has {len(r['teachers'])} teachers; the most a blend can use is {MAX_TEACHERS}")
     for t in r["teachers"]:
         t.setdefault("weight", 1.0)
         t.setdefault("label", Path(t["path"]).stem)
@@ -152,11 +155,16 @@ def prepare(r: dict, run_dir: Path) -> dict:
         targets, val_targets = [t * fix], [tv * fix]
         for j, wi in zip(jobs, w):
             j["mix_weight"] = float(wi)
+        # The monitor shows each teacher on the same short excerpt as the target, scaled so
+        # that target == sum(weight_i * teacher_i). Only the excerpt is kept, not whole renders.
+        s = pick_excerpt(targets[0], SNAPSHOT_LEN)
+        excerpt = dict(start=s, teachers=[dict(label=j["label"], weight=float(wi), y=y[s:s + SNAPSHOT_LEN] * fix)
+                                          for j, wi, y in zip(jobs, w, ys)])
     else:
-        targets, val_targets = ys, yv
+        targets, val_targets, excerpt = ys, yv, None
     for j in jobs:
         j.pop("info")
-    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs)
+    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt)
 
 
 def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None) -> Path:
@@ -206,7 +214,7 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     status = dict(phase="training", steps=r["steps"], device=str(device), log=log)
     snap = Snapshots(run_dir, data["x"], data["targets"][0], rf, device,
                      label=data["jobs"][0]["label"] if morph else "blend",
-                     mix=eye[0:1] if morph else None)
+                     mix=eye[0:1] if morph else None, excerpt=data["excerpt"], layout=model.neuron_layout)
     write_progress(run_dir, dict(status, step=0, elapsed=0.0))
     for step in range(1, r["steps"] + 1):
         if step == 1 or step % SNAPSHOT_EVERY == 0:
@@ -297,22 +305,9 @@ class Snapshots:
     training.
     """
 
-    def __init__(self, run_dir, x, target, rf, device, label, mix):
+    def __init__(self, run_dir, x, target, rf, device, label, mix, excerpt=None, layout=None):
         n = SNAPSHOT_LEN
-        # A readable, note-like excerpt: loud, sustained (low peak-to-RMS ratio) and low in
-        # pitch (2-15 cycles in the window), so each snapshot draws as a distinct wave
-        # rather than a blur of a high-frequency sweep.
-        starts = np.arange(0, len(target) - n, n // 4)
-        def score(s):
-            w = target[s:s + n]
-            rms = np.sqrt(np.mean(w ** 2))
-            cycles = np.count_nonzero(np.diff(np.signbit(w - w.mean()))) / 2
-            return rms, np.max(np.abs(w)) / max(rms, 1e-9), cycles
-        stats = np.array([score(s) for s in starts])
-        loud = stats[:, 0] >= np.percentile(stats[:, 0], 40)
-        readable = loud & (stats[:, 2] >= 2) & (stats[:, 2] <= 15)
-        pool = readable if readable.any() else loud
-        s = int(starts[np.where(pool)[0][np.argmin(stats[pool, 1])]])
+        s = excerpt["start"] if excerpt else pick_excerpt(target, n)
         hist = x[max(0, s - rf + 1):s + n]
         hist = np.concatenate([np.zeros(rf - 1 + n - len(hist), np.float32), hist])
         self.xin = torch.from_numpy(hist).to(device)[None]
@@ -320,15 +315,38 @@ class Snapshots:
         self.path = run_dir / "snapshots.jsonl"
         self.path.unlink(missing_ok=True)
         r4 = lambda a: [round(float(v), 4) for v in a]
-        (run_dir / "snapshot-target.json").write_text(json.dumps(dict(
-            label=label, start=s, rate=RATE, input=r4(x[s:s + n]), target=r4(target[s:s + n]))))
+        info = dict(label=label, start=s, rate=RATE, input=r4(x[s:s + n]), target=r4(target[s:s + n]))
+        # Mix runs also record each teacher on the excerpt, so the monitor can show how much
+        # of each one the student has picked up (see shares.blend_shares).
+        self.bases = None
+        if excerpt:
+            self.bases = np.stack([t["y"] for t in excerpt["teachers"]])
+            info["teachers"] = [dict(label=t["label"], weight=round(t["weight"], 4), y=r4(t["y"]), distinct=round(d, 4))
+                                for t, d in zip(excerpt["teachers"], distinctness(self.bases))]
+            if layout:
+                info["neurons"] = dict(array=[a for a, _ in layout], layer=[li for _, li in layout])
+        (run_dir / "snapshot-target.json").write_text(json.dumps(info))
         self.target = target[s:s + n]
 
     @torch.no_grad()
     def take(self, model, step):
-        y = model(self.xin, self.mix)[0].cpu().numpy()
+        contrib = None
+        if self.bases is not None:
+            # Mix runs: split the output into each neuron's exact contribution (for the
+            # monitor's atom view). They sum to the output, so this one pass is also the
+            # snapshot; no separate forward pass is needed.
+            c, const, _ = model.neuron_contributions(self.xin, self.mix)
+            y = (c.sum(0) + const).cpu().numpy()
+            contrib = c.cpu().numpy()
+        else:
+            y = model(self.xin, self.mix)[0].cpu().numpy()
         err = float(np.mean((y - self.target) ** 2) / (np.mean(self.target ** 2) + 1e-10))
-        line = json.dumps(dict(step=step, esr=round(err, 6), y=[round(float(v), 4) for v in y]))
+        snap = dict(step=step, esr=round(err, 6), y=[round(float(v), 4) for v in y])
+        if contrib is not None:
+            shares, rest = blend_shares(self.bases, y, self.target)
+            snap.update(shares=[round(v, 4) for v in shares], unexplained=round(rest, 4))
+            snap["neurons"] = neuron_stats(contrib, self.bases, self.target, y)
+        line = json.dumps(snap)
         with open(self.path, "a") as f:
             f.write(line + "\n")
 

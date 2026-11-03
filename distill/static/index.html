@@ -16,7 +16,7 @@
       <span class="count" id="libCount"></span>
     </div>
     <div class="lib-controls">
-      <label class="search"><span class="i i-search" aria-hidden="true"></span><input id="search" type="search" placeholder="Search amps, packs, settings…" autocomplete="off" aria-label="Search models"></label>
+      <label class="search"><span class="i i-search" aria-hidden="true"></span><input id="search" type="search" placeholder="Search…" autocomplete="off" aria-label="Search models"></label>
       <span class="select"><select id="gearFilter" aria-label="Filter by type">
         <option value="">All types</option>
         <option value="amp">Amp only</option>
@@ -34,7 +34,7 @@
         <span class="hint" id="pickHint">Click models in the library to add them</span>
       </div>
 
-      <div id="blendEmpty" class="empty">No models yet. Pick two or more from the library.</div>
+      <div id="blendEmpty"><b>Click models in the library to add them</b>, up to 8. One model gives you a copy of it; two or more make a blend.</div>
       <div id="blendBar" class="blend-bar" hidden></div>
       <div id="blendList" class="blend-list"></div>
 
@@ -59,7 +59,7 @@
           </div>
           <div class="field grow">
             <label for="runName">Name</label>
-            <input id="runName" type="text" maxlength="64" placeholder="my-blend">
+            <input id="runName" type="text" maxlength="64" placeholder="my-blend" aria-describedby="trainMsg">
           </div>
         </div>
         <details class="advanced">
@@ -76,7 +76,7 @@
           </div>
           <div class="field">
             <label for="calib">Input calibration, dBu (optional)</label>
-            <input id="calib" type="number" step="0.1" placeholder="off">
+            <input id="calib" type="number" step="0.1" placeholder="e.g. 12.2">
             <p class="explain">Your interface's level at full scale. Evens out captures made at different levels, like the NAM plugin's calibration.</p>
           </div>
         </details>
@@ -85,7 +85,7 @@
       <div class="actions">
         <button id="trainBtn" class="primary" type="button" disabled>Train</button>
         <label class="check"><input type="checkbox" id="autoMonitor" checked> Open the 3D monitor</label>
-        <span id="trainMsg" class="msg" role="status"></span>
+        <span id="trainMsg" class="msg" role="status" tabindex="-1"></span>
       </div>
     </section>
 
@@ -101,6 +101,10 @@
     </section>
   </div>
 </main>
+<div id="trainBar" class="chip" role="region" aria-label="Picked models">
+  <span id="trainBarText">0 picked</span>
+  <button type="button" class="primary" id="trainBarBtn">Go to Train</button>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

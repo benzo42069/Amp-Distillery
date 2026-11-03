@@ -18,6 +18,7 @@ document.addEventListener("input", (e) => { if (e.target.type === "range") paint
 const COLORS = ["--t1", "--t2", "--t3", "--t4", "--t5", "--t6", "--t7", "--t8"].map((v) => `var(${v})`);
 
 const S = { library: [], picked: [], runs: [], running: null, selected: null, detail: null, nameTouched: false };
+const MAX_MODELS = 8; // same cap as the server and train.py
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {
@@ -37,6 +38,7 @@ function quality(esr) {
   return ["rough", "Clearly different"];
 }
 const fmtEsr = (v) => (v == null ? "—" : v < 0.001 ? v.toExponential(1) : v.toFixed(4));
+const deviceName = (d) => ({ mps: "Apple GPU", cuda: "NVIDIA GPU", cpu: "CPU" })[d] || d || "?";
 const fmtMin = (s) => (s == null ? "" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 
 /* ---------- Library ---------- */
@@ -109,13 +111,20 @@ function renderLibrary() {
     );
     const box = el("div", { class: "pack-items" });
     if (isOpen) {
+      // Show what tells the models apart: "[AMP] MESA.MKVII-90W-CH1-CLN Factory" in a pack of
+      // MESA.MKVII-90W-... files reads "CH1-CLN Factory", with AMP as a small tag.
+      const split = (f) => { const m = f.match(/^\[([^\]]+)\]\s*/); return m ? [m[1], f.slice(m[0].length)] : ["", f]; };
+      const bodies = items.map((r) => split(r.file)[1]);
+      let stem = bodies.length > 1 ? bodies.reduce((a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(0, i); }) : "";
+      stem = stem.slice(0, Math.max(0, stem.search(/[-_. ][^-_. ]*$/) + 1));
       for (const r of items) {
         const on = pickedPaths.has(r.path);
+        const full = !on && S.picked.length >= MAX_MODELS;
         box.append(el("button", {
-          type: "button", class: "model" + (on ? " picked" : ""), title: `${r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
+          type: "button", class: "model" + (on ? " picked" : "") + (full ? " full" : ""), title: `${r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
           onclick: () => togglePick(r),
-        }, el("span", { class: "nm" }, r.file),
-           el("span", { class: "tag" }, r.gear_type === "amp_cab" ? "+cab" : ""), icon(on ? "check" : "add")));
+        }, el("span", { class: "nm" }, (() => { const b = split(r.file)[1]; return stem.length >= 4 && b.length > stem.length ? b.slice(stem.length) : b; })()),
+           el("span", { class: "tag" }, [split(r.file)[0], r.gear_type === "amp_cab" ? "+cab" : ""].filter(Boolean).join(" ")), icon(on ? "check" : "add")));
       }
     }
     wrap.append(box);
@@ -128,7 +137,12 @@ function renderLibrary() {
 function togglePick(r) {
   const i = S.picked.findIndex((p) => p.path === r.path);
   if (i >= 0) S.picked.splice(i, 1);
-  else S.picked.push({ path: r.path, file: r.file, label: "", auto: true, weight: 50 });
+  else if (S.picked.length >= MAX_MODELS) {
+    const m = $("#trainMsg");
+    m.textContent = `A blend can use up to ${MAX_MODELS} models. Remove one to add another.`;
+    m.className = "msg err";
+    return;
+  } else S.picked.push({ path: r.path, file: r.file, label: "", auto: true, weight: 50 });
   relabel();
   renderLibrary();
   renderBlend();
@@ -158,7 +172,9 @@ function renderBlend() {
   const list = $("#blendList");
   list.replaceChildren();
   $("#blendEmpty").hidden = S.picked.length > 0;
-  $("#pickHint").textContent = S.picked.length ? `${S.picked.length} model${S.picked.length > 1 ? "s" : ""}` : "Click models in the library to add them";
+  $("#pickHint").textContent = S.picked.length ? `${S.picked.length} of ${MAX_MODELS} models` : "";
+  $("#trainBarText").textContent = `${S.picked.length} picked`;
+  $("#trainBar").classList.toggle("has-picks", S.picked.length > 0);
   const total = S.picked.reduce((a, p) => a + p.weight, 0) || 1;
   S.picked.forEach((p, i) => {
     const color = COLORS[i % COLORS.length];
@@ -174,7 +190,7 @@ function renderBlend() {
     paintRange(slider);
     list.append(el("div", { class: "blend-row" },
       el("span", { class: "dot", style: `background:${color};color:${color}` }), label,
-      el("span", { class: "file", title: p.path }, p.path), slider, pct,
+      el("span", { class: "file", title: p.path }, p.path.split("/")[0]), slider, pct,
       el("button", { type: "button", class: "rm", "aria-label": `Remove ${p.label}`, onclick: () => togglePick(p) }, icon("remove"))));
   });
   renderBar();
@@ -203,11 +219,16 @@ function validate() {
   else if (S.picked.every((p) => p.weight === 0)) problem = "Turn at least one slider up.";
   else if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$/.test($("#runName").value.trim())) problem = "Give the run a name.";
   else if (S.runs.some((r) => r.name === $("#runName").value.trim())) problem = "That name is already used.";
-  else if (S.running) problem = `Waiting for “${S.running}” to finish.`;
+  else if (S.running) problem = `“${S.running}” is training. Train unlocks when it ends.`;
   $("#trainBtn").disabled = !S.picked.length || !!problem;
+  // Waiting for another run is a normal state (amber), not an error (red).
+  const waiting = !!problem && !!S.running && problem.startsWith("“");
+  const nameBad = /name/.test(problem);
+  $("#runName").setAttribute("aria-invalid", String(nameBad));
+  $("#trainBarBtn").textContent = waiting ? "See status" : "Go to Train";
   if (!msg.classList.contains("ok") || problem) {
     msg.textContent = problem;
-    msg.className = "msg" + (problem && S.picked.length ? " err" : "");
+    msg.className = "msg" + (problem && S.picked.length ? (waiting ? " wait" : " err") : "");
   }
 }
 
@@ -257,25 +278,44 @@ async function refreshRuns() {
   // Pick the newest run before drawing the list, so it is highlighted on the first draw.
   const pickFirst = !S.selected && S.runs.length > 0;
   if (pickFirst) S.selected = S.runs[0].name;
+  // The list is only rebuilt when something in it changed, and keyboard focus survives a rebuild.
+  const listKey = JSON.stringify([S.runs.map((r) => [r.name, r.phase, r.live, r.best]), S.selected]);
   const list = $("#runList");
-  list.replaceChildren();
-  if (!S.runs.length) list.append(el("div", { class: "empty" }, "No runs yet."));
-  for (const r of S.runs) {
-    const cls = r.live ? "live" : r.phase === "done" ? "done" : r.phase === "failed" ? "failed" : "";
-    const text = r.live ? r.phase : r.phase === "done" ? "done" : r.phase;
-    list.append(el("button", {
-      type: "button", class: "run-item" + (r.name === S.selected ? " sel" : ""),
-      onclick: () => { S.selected = r.name; refreshRuns(); refreshDetail(); },
-    }, el("span", { class: "rn" }, r.name),
-       el("span", { class: "rm2" }, el("span", {}, `${r.mode || ""} · ${r.teachers.length} model${r.teachers.length === 1 ? "" : "s"}`),
-         el("span", { class: "pill " + cls }, text))));
+  if (listKey !== runListKey) {
+    runListKey = listKey;
+    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.run : null;
+    list.replaceChildren();
+    if (!S.runs.length) list.append(el("div", { class: "empty" }, "No runs yet."));
+    for (const r of S.runs) {
+      const cls = r.live ? "live" : r.phase === "done" ? "done" : r.phase === "failed" ? "failed" : "";
+      const text = r.live ? r.phase : r.phase === "done" ? "done" : r.phase;
+      const amps = r.teachers.length ? r.teachers.slice(0, 2).join(" + ") + (r.teachers.length > 2 ? ` +${r.teachers.length - 2}` : "") : (r.mode || "");
+      const btn = el("button", {
+        type: "button", class: "run-item" + (r.name === S.selected ? " sel" : ""), "data-run": r.name,
+        "aria-current": r.name === S.selected ? "true" : undefined,
+        onclick: () => { S.selected = r.name; refreshRuns(); refreshDetail(); },
+      }, el("span", { class: "rn" }, r.name),
+         el("span", { class: "rm2" }, el("span", { class: "amps", title: r.teachers.join(", ") }, amps),
+           el("span", { class: "pill " + cls }, text)),
+         el("span", { class: "rbest" }, r.best != null ? `best ${fmtEsr(r.best)}` : r.live ? "starting…" : "no score"));
+      list.append(btn);
+      if (focused === r.name) btn.focus({ preventScroll: true });
+    }
+    // Keep the selected run in view inside the list (vertical on phones, horizontal at laptop
+    // widths) by scrolling only the list, never the page.
+    const sel = list.querySelector(".run-item.sel");
+    if (sel) {
+      const a = sel.getBoundingClientRect(), b = list.getBoundingClientRect();
+      if (a.top < b.top || a.bottom > b.bottom) list.scrollTop += a.top - b.top - 8;
+      if (a.left < b.left || a.right > b.right) list.scrollLeft += a.left - b.left - 8;
+    }
   }
   if (pickFirst) refreshDetail();
   if (S.picked.length) autoName();
   validate();
 }
 
-let lastDetailKey = "";
+let lastDetailKey = "", runListKey = "", lastChartArgs = null;
 async function refreshDetail() {
   if (!S.selected) return;
   let d;
@@ -297,12 +337,16 @@ function renderDetail(d, keepBlender) {
   const head = el("div", { class: "rd-head" },
     el("div", {}, el("h3", {}, s.name),
       el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${recipe.student || "standard"} · ${labels.join(", ")}`)));
-  const btns = el("div", { class: "files" });
+  const btns = el("div", { class: "acts" });
   btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
   if (s.live && p.phase === "training") {
     btns.append(el("button", { type: "button", class: "ghost", onclick: () => stop(false) }, icon("stop"), "Stop and keep best"));
   }
   if (s.live) btns.append(el("button", { type: "button", class: "ghost danger", onclick: () => stop(true) }, icon("cancel"), "Cancel"));
+  const nams = d.files.filter((f) => f.endsWith(".nam"));
+  const fileUrl = (f) => `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
+  // The point of the whole flow: when a run has a .nam, downloading it is the primary action.
+  if (!s.live && nams.length) btns.prepend(el("a", { class: "primary", href: fileUrl(nams[0]), download: nams[0] }, icon("download"), `Download ${nams[0]}`));
   if (!s.live) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, icon("folder"), "Show in Finder"));
   head.append(btns);
   kids.push(head);
@@ -315,7 +359,7 @@ function renderDetail(d, keepBlender) {
       left = `Rendering the amps through the sweep: ${p.rendered || 0} of ${p.teachers || "?"}`;
     } else if (p.phase === "training") {
       frac = p.step / p.steps;
-      left = `Training: step ${(p.step || 0).toLocaleString()} of ${(p.steps || 0).toLocaleString()} on ${p.device || "?"}`;
+      left = `Training: step ${(p.step || 0).toLocaleString()} of ${(p.steps || 0).toLocaleString()} on ${deviceName(p.device)}`;
       right = p.eta != null ? `about ${fmtMin(p.eta)} left` : "";
     } else if (p.phase === "exporting") {
       frac = 1; left = "Writing previews and .nam files…";
@@ -347,7 +391,8 @@ function renderDetail(d, keepBlender) {
     }
     if (p.elapsed != null) stats.append(el("div", { class: "stat" }, el("div", { class: "k" }, "Training time"), el("div", { class: "v" }, fmtMin(p.elapsed))));
     kids.push(stats);
-    kids.push(el("div", {}, el("h4", {}, "Error on held-out audio (lower is better)"), chart(log, p.steps || recipe.steps, labels, recipe.mode)));
+    lastChartArgs = [log, p.steps || recipe.steps, labels, recipe.mode];
+    kids.push(el("div", {}, el("h4", {}, "Error on held-out audio (lower is better)"), chart(...lastChartArgs)));
   }
 
   // Listen
@@ -363,19 +408,18 @@ function renderDetail(d, keepBlender) {
       const safe = n.replace(/[^A-Za-z0-9\-_. ]/g, "_").trim();
       const t = `preview-${safe}-teacher.wav`, st = `preview-${safe}-student.wav`;
       if (!wavs.has(t)) continue;
-      listen.append(el("div", { class: "ab" },
-        el("span", { class: "lab" }, recipe.mode === "morph" ? n : "Blend"),
+      listen.append(el("div", { class: "ab" + (recipe.mode === "morph" ? "" : " single") },
+        recipe.mode === "morph" ? el("span", { class: "lab" }, n) : null,
         player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target"),
         player(url(st), "B · New model", true)));
     }
     kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"), listen));
   }
 
-  // Downloads
-  const nams = d.files.filter((f) => f.endsWith(".nam"));
-  if (nams.length) {
-    kids.push(el("div", {}, el("h4", {}, "Download .nam"),
-      el("div", { class: "files" }, nams.map((f) => el("a", { href: `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`, download: f }, icon("download"), f)))));
+  // Further .nam files (morph runs export one per tone and per blend point).
+  if (nams.length > 1) {
+    kids.push(el("div", {}, el("h4", {}, "More .nam files"),
+      el("div", { class: "files" }, nams.slice(1).map((f) => el("a", { href: fileUrl(f), download: f }, icon("download"), f)))));
   }
 
   // Morph blender
@@ -396,12 +440,13 @@ function stopPlayers() { for (const a of players) a.pause(); players.clear(); }
 const fmtT = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
 function player(src, cap, isB) {
   const audio = new Audio();
-  audio.preload = "none";
+  audio.preload = "metadata"; // local files: just enough to show the length
   audio.src = src;
   players.add(audio);
   const ic = icon("play");
-  const fill = el("div");
   const time = el("span", { class: "t" }, "0:00");
+  const showTime = () => { time.textContent = `${fmtT(audio.currentTime)} / ${fmtT(audio.duration)}`; };
+  audio.addEventListener("loadedmetadata", showTime);
   const btn = el("button", {
     type: "button", class: "pb", "aria-label": `Play ${cap}`,
     onclick: () => {
@@ -416,24 +461,23 @@ function player(src, cap, isB) {
   audio.addEventListener("play", sync);
   audio.addEventListener("pause", sync);
   audio.addEventListener("ended", () => { audio.currentTime = 0; sync(); });
-  audio.addEventListener("timeupdate", () => {
-    fill.style.width = audio.duration ? `${(100 * audio.currentTime) / audio.duration}%` : "0";
-    time.textContent = fmtT(audio.currentTime);
+  // Seek bar: a real range input, so it works with the keyboard (arrows step 1%).
+  const seek = el("input", { type: "range", class: "seek", min: "0", max: "1000", value: "0", step: "10", "aria-label": `Position in ${cap}`, style: isB ? "" : "--fill:var(--text)" });
+  seek.addEventListener("input", () => {
+    const go = () => { audio.currentTime = (seek.value / 1000) * audio.duration; };
+    if (audio.duration) go(); else audio.addEventListener("loadedmetadata", go, { once: true });
   });
-  const scrub = el("div", {
-    class: "scrub", "aria-hidden": "true",
-    onclick: (e) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      const go = () => { audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; };
-      if (audio.duration) go(); else { audio.addEventListener("loadedmetadata", go, { once: true }); audio.load(); }
-    },
-  }, fill);
-  return el("div", { class: "player" + (isB ? " b" : "") }, btn, el("div", { class: "pm" }, el("span", { class: "cap" }, cap), scrub), time);
+  audio.addEventListener("timeupdate", () => {
+    if (audio.duration && document.activeElement !== seek) { seek.value = String(Math.round((1000 * audio.currentTime) / audio.duration)); paintRange(seek); }
+    showTime();
+  });
+  paintRange(seek);
+  return el("div", { class: "player" + (isB ? " b" : "") }, btn, el("div", { class: "pm" }, el("div", { class: "prow" }, el("span", { class: "cap" }, cap), time), seek));
 }
 
 function chart(log, steps, labels, mode) {
-  // Narrow screens get a narrower drawing, so its labels stay readable when scaled to fit.
-  const W = matchMedia("(max-width: 900px)").matches ? 360 : 640, H = 190, L = 44, R = 12, T = 10, B = 24;
+  // Drawn at the width it is shown at, so 1 SVG unit = 1 CSS px and labels stay 10 px.
+  const W = Math.max(300, Math.round($("#runDetail").clientWidth || 640)), H = 190, L = 44, R = 74, T = 10, B = 24;
   const series = mode === "morph" && log[0].val_esr.length > 1
     ? log[0].val_esr.map((_, i) => ({ name: labels[i], pts: log.map((r) => [r.step, r.val_esr[i]]) }))
     : [{ name: "blend", pts: log.map((r) => [r.step, r.val_esr.reduce((a, b) => a + b, 0) / r.val_esr.length]) }];
@@ -470,11 +514,15 @@ function chart(log, steps, labels, mode) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" });
     add("text", { x: L - 6, y: y(v) + 3, "text-anchor": "end" }, v >= 1 ? v : v.toString());
   }
-  for (const [v, t] of [[0.01, "excellent"], [0.05, "very close"]]) {
-    if (Math.log10(v) > lo && Math.log10(v) < hi) {
-      add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "band" });
-      add("text", { x: W - R - 2, y: y(v) - 3, "text-anchor": "end" }, t);
-    }
+  // Quality regions: tinted bands below 0.01 ("excellent") and 0.01-0.05 ("very close"),
+  // each named outside the plot, beside its own region.
+  const yb = y(10 ** lo);
+  for (const [top, bot, t, op] of [[0.01, null, "excellent", 0.06], [0.05, 0.01, "very close", 0.03]]) {
+    if (Math.log10(top) <= lo || Math.log10(top) >= hi) continue;
+    const y0 = y(top), y1 = bot ? y(bot) : yb;
+    add("rect", { x: L, y: y0, width: W - R - L, height: Math.max(0, y1 - y0), fill: "#59d9a0", "fill-opacity": op });
+    add("line", { x1: L, x2: W - R, y1: y0, y2: y0, class: "band" });
+    add("text", { x: W - R + 6, y: (y0 + y1) / 2 + 3, class: t === "excellent" ? "bandlab ex" : "bandlab" }, t);
   }
   add("text", { x: L, y: H - 6 }, "0");
   add("text", { x: W - R, y: H - 6, "text-anchor": "end" }, `${Number(steps).toLocaleString()} steps`);
@@ -558,6 +606,26 @@ async function reveal() {
 
 /* ---------- Boot ---------- */
 
+// Phones: the sticky "N picked · Train" bar shows only while the Train button is off screen.
+new IntersectionObserver(([e]) => $("#trainBar").classList.toggle("away", !e.isIntersecting)).observe($("#trainBtn"));
+$("#trainBarBtn").addEventListener("click", () => {
+  // While another run trains, Train is disabled: take the user to the status message instead.
+  const target = $("#trainBtn").disabled ? $("#trainMsg") : $("#trainBtn");
+  target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  target.focus({ preventScroll: true });
+});
+// The chart is drawn at its real width; redraw when that width changes (debounced).
+let chartW = 0, chartTimer = 0;
+addEventListener("resize", () => {
+  clearTimeout(chartTimer);
+  chartTimer = setTimeout(() => {
+    const w = Math.round($("#runDetail").clientWidth / 24);
+    // Swap only the chart, so audio that is playing keeps playing.
+    const old = $("#runDetail svg.chart");
+    if (w !== chartW && old && lastChartArgs) { chartW = w; old.replaceWith(chart(...lastChartArgs)); }
+  }, 200);
+});
+
 async function boot() {
   $("#search").addEventListener("input", renderLibrary);
   $("#gearFilter").addEventListener("change", renderLibrary);
@@ -569,6 +637,7 @@ async function boot() {
     $("#input").placeholder = sig.default.split("/").slice(-1)[0] + " (bundled)";
   } catch {}
   S.library = await api("/api/library");
+  $("#search").placeholder = "Search…"; // the count is in the header
   renderLibrary();
   await refreshRuns();
   setInterval(async () => {

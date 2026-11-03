@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import teachers as T
+from .shares import MAX_TEACHERS
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -118,23 +119,33 @@ def run_detail(name: str) -> dict:
 MAX_SNAPSHOTS = 80
 
 
+_SNAP_CACHE: dict = {}  # path -> (mtime_ns, size, parsed snapshots)
+
+
 def snapshots(name: str, after: int) -> dict:
-    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt."""
+    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt.
+
+    The monitor polls every 1.5 s; the file is only re-read and re-parsed when it changed."""
     d = run_dir(name)
     out = dict(snaps=[])
     if after < 0:
         out["target"] = _read_json(d / "snapshot-target.json")
+    p = d / "snapshots.jsonl"
     try:
-        lines = (d / "snapshots.jsonl").read_text().splitlines()[-MAX_SNAPSHOTS:]
+        st = p.stat()
     except OSError:
-        lines = []
-    for line in lines:
-        try:
-            s = json.loads(line)
-        except ValueError:
-            continue  # a line still being written
-        if s["step"] > after:
-            out["snaps"].append(s)
+        return out
+    key = (st.st_mtime_ns, st.st_size)
+    cached = _SNAP_CACHE.get(p)
+    if cached is None or cached[0] != key:
+        parsed = []
+        for line in p.read_text().splitlines()[-MAX_SNAPSHOTS:]:
+            try:
+                parsed.append(json.loads(line))
+            except ValueError:
+                continue  # a line still being written
+        _SNAP_CACHE[p] = cached = (key, parsed)
+    out["snaps"] = [s for s in cached[1] if s["step"] > after]
     return out
 
 
@@ -148,6 +159,8 @@ def start_training(body: dict) -> dict:
     teachers = body.get("teachers") or []
     if not teachers:
         raise ValueError("Add at least one model.")
+    if len(teachers) > MAX_TEACHERS:
+        raise ValueError(f"A blend can use up to {MAX_TEACHERS} models.")
     if body.get("mode") == "morph" and len(teachers) < 2:
         raise ValueError("Morph needs at least two models.")
     known = {r["path"] for r in STATE.library_rows()}
