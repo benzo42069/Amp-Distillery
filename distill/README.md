@@ -54,8 +54,7 @@ floating across the top:
   others on this excerpt, so their shares can't be told apart and are approximate.)
 - **Neurons view** (Mix runs; the default, switch with *Neurons / Waveform*): the student's
   neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather) form two
-  slowly spinning shells, one per block of layers, around a core ring that shows the
-  target (white) and the model's current output. The teachers orbit outside. Every 50 steps
+  slowly spinning shells, one per block of layers, with the teachers orbiting outside. Every 50 steps
   training splits the output into each neuron's exact contribution and checks it:
   - **helping** (the output would be worse without it): tinted toward the teacher its
     contribution most resembles, threaded to that teacher, sized by how much it adds;
