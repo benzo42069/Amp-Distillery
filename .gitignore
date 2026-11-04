@@ -47,3 +47,9 @@ gain/artifacts/
 runs/
 .venv/
 bench-output/
+
+# Teacher models live outside the repo (~/NAM, or DISTILL_TEACHERS), never in git.
+*.nam
+*.zip
+!qualification/runner/tests/**/*.nam
+!qualification/pinned-core/tests/**/*.nam

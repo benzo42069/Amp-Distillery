@@ -25,7 +25,7 @@ The setup script needs no container registry and no GitHub Actions.
    ```
    export GITHUB_TOKEN=github_pat_...
    curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-     https://raw.githubusercontent.com/benzo42069/amp-distillery/distill-worker-image/distill/pod-setup.sh | bash
+     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh | bash
    ```
 
    The script:

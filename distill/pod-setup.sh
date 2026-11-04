@@ -6,14 +6,14 @@
 #
 #   export GITHUB_TOKEN=github_pat_...      # read-only token for this repo
 #   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-#     https://raw.githubusercontent.com/benzo42069/amp-distillery/distill-worker-image/distill/pod-setup.sh | bash
+#     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh | bash
 #
 # It downloads only distill/ and the renderer source (a sparse, blob-filtered clone), so
 # none of the repo's amp packs or .nam files reach the Pod.
 set -euo pipefail
 : "${GITHUB_TOKEN:?set GITHUB_TOKEN to a read-only GitHub token first}"
 REPO="${REPO:-benzo42069/amp-distillery}"
-BRANCH="${BRANCH:-distill-worker-image}"
+BRANCH="${BRANCH:-main}"
 DIR="${DIR:-/workspace/distill-src}"
 
 if [ ! -d "$DIR/.git" ]; then

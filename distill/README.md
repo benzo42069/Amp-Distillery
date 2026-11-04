@@ -28,7 +28,8 @@ mix, and can sound like neither parent. That is where the unusual tones are.
 
 The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
 
-- **Library:** search the 584 models, then click to add them to a blend (up to 8 per blend).
+- **Library:** the `.nam` files in `~/NAM`, one group per subfolder. Set `DISTILL_TEACHERS`
+  to use another folder. Search them, then click to add them to a blend (up to 8 per blend).
 - **New blend:** set the percentages, choose a size and length, and press **Train**.
   The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
   training signal. Under *Advanced* you can point it at your guitar DI for testing.
@@ -54,8 +55,7 @@ floating across the top:
   others on this excerpt, so their shares can't be told apart and are approximate.)
 - **Neurons view** (Mix runs; the default, switch with *Neurons / Waveform*): the student's
   neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather) form two
-  slowly spinning shells, one per block of layers, around a core ring that shows the
-  target (white) and the model's current output. The teachers orbit outside. Every 50 steps
+  slowly spinning shells, one per block of layers, with the teachers orbiting outside. Every 50 steps
   training splits the output into each neuron's exact contribution and checks it:
   - **helping** (the output would be worse without it): tinted toward the teacher its
     contribution most resembles, threaded to that teacher, sized by how much it adds;
