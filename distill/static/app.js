@@ -130,7 +130,10 @@ function renderLibrary() {
     wrap.append(box);
     list.append(wrap);
   }
-  if (!rows.length) list.append(el("div", { class: "empty" }, "No models match."));
+  if (!S.library.length) {
+    list.append(el("div", { class: "empty" },
+      `No models yet. Put your .nam files in ${S.libraryFolder || "~/NAM"} (one folder per pack), then reload.`));
+  } else if (!rows.length) list.append(el("div", { class: "empty" }, "No models match."));
   $("#libCount").textContent = `${rows.length} of ${S.library.length}`;
 }
 
@@ -637,6 +640,7 @@ async function boot() {
     $("#input").placeholder = sig.default.split("/").slice(-1)[0] + " (bundled)";
   } catch {}
   S.library = await api("/api/library");
+  S.libraryFolder = (await api("/api/library-folder")).folder;
   $("#search").placeholder = "Search…"; // the count is in the header
   renderLibrary();
   await refreshRuns();

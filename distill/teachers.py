@@ -17,6 +17,9 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 RUNNER_DIR = REPO / "qualification" / "runner"
 RUNNER_BIN = RUNNER_DIR / "target" / "release" / "nam-qualification"
+# Teacher models live outside the repo: ~/NAM by default, or the folder in DISTILL_TEACHERS.
+# One subfolder per pack shows up as one group in the dashboard.
+LIBRARY = Path(os.environ.get("DISTILL_TEACHERS") or Path.home() / "NAM").expanduser()
 SKIP_DIRS = {"gain", "qualification", "triage", "distill", ".git", "runs"}
 WARMUP = 8192  # zero samples fed before rendering; above every corpus model's receptive field
 
@@ -62,8 +65,12 @@ def describe(path: str | Path) -> dict:
     }
 
 
-def catalog(root: str | Path = REPO, find: str | None = None) -> list[dict]:
-    root = Path(root)
+def catalog(root: str | Path | None = None, find: str | None = None) -> list[dict]:
+    """Every .nam under `root` (default: the teacher library). Paths are relative to the
+    library, or absolute for any other root."""
+    root = Path(root).expanduser() if root else LIBRARY
+    if not root.is_dir():
+        return []
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
         rel = Path(dirpath).relative_to(root)
@@ -76,15 +83,15 @@ def catalog(root: str | Path = REPO, find: str | None = None) -> list[dict]:
                 if find and find.lower() not in str(p.relative_to(root)).lower():
                     continue
                 info = describe(p)
-                info["path"] = str(p.relative_to(root)) if root == REPO else str(p)
+                info["path"] = str(p.relative_to(root)) if root == LIBRARY else str(p)
                 out.append(info)
     return sorted(out, key=lambda r: r["path"])
 
 
 def resolve(path: str) -> Path:
-    p = Path(path)
+    p = Path(path).expanduser()
     if not p.is_absolute() and not p.exists():
-        p = REPO / p
+        p = LIBRARY / p if (LIBRARY / p).exists() else REPO / p
     if not p.exists():
         raise FileNotFoundError(path)
     return p

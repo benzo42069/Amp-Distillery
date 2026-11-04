@@ -28,7 +28,8 @@ mix, and can sound like neither parent. That is where the unusual tones are.
 
 The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
 
-- **Library:** search the 584 models, then click to add them to a blend (up to 8 per blend).
+- **Library:** the `.nam` files in `~/NAM`, one group per subfolder. Set `DISTILL_TEACHERS`
+  to use another folder. Search them, then click to add them to a blend (up to 8 per blend).
 - **New blend:** set the percentages, choose a size and length, and press **Train**.
   The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
   training signal. Under *Advanced* you can point it at your guitar DI for testing.
