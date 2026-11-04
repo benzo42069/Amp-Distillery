@@ -46,3 +46,4 @@ gain/artifacts/
 # distill outputs and local environment
 runs/
 .venv/
+bench-output/
