@@ -487,7 +487,8 @@ const neuronMaterial = new THREE.ShaderMaterial({
 });
 
 // Hurting neurons get their own layer with normal blending, so the red reads as red on the
-// dark background instead of a dim maroon glow: a solid core inside a thin ring.
+// dark background instead of a dim maroon: a hot centre, a soft red halo like the other
+// neurons' glow, and a thin ring so hurting still reads by shape as well as colour.
 const hurtMaterial = new THREE.ShaderMaterial({
   uniforms: { scale: { value: 300 } },
   vertexShader: neuronMaterial.vertexShader,
@@ -495,11 +496,13 @@ const hurtMaterial = new THREE.ShaderMaterial({
     varying vec3 vTint; varying float vAlpha;
     void main() {
       float d = length(gl_PointCoord - 0.5);
-      float core = smoothstep(0.27, 0.2, d);
-      float ring = smoothstep(0.05, 0.0, abs(d - 0.42));
-      float a = max(core, ring);
+      float core = smoothstep(0.2, 0.13, d);
+      float halo = exp(-d * d * 22.0) * 0.8;
+      float ring = smoothstep(0.035, 0.0, abs(d - 0.4)) * 0.7;
+      float a = max(max(core, halo), ring) * smoothstep(0.5, 0.44, d);
       if (a < 0.01) discard;
-      gl_FragColor = vec4(vTint, vAlpha * a);
+      vec3 c = mix(vTint, vec3(1.0, 0.86, 0.82), smoothstep(0.13, 0.0, d) * 0.65);
+      gl_FragColor = vec4(c, vAlpha * a);
     }`,
   transparent: true, depthWrite: false,
 });
