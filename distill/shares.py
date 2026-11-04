@@ -66,6 +66,9 @@ def neuron_stats(contrib: np.ndarray, bases: np.ndarray, target: np.ndarray, y: 
          Positive: it helps. Negative: the output would match better without it right now.
          Exact, because the contributions add up: |e + c|^2 - |e|^2 with e = target - y.
       m  the neuron's energy relative to the target's, for size and brightness
+      s  how much of the target this neuron supplies: its contribution projected onto the
+         target, as a fraction of the target. Starts near 0 and grows as the neuron learns
+         its part; across all neurons it adds up to how much of the target the output covers.
     """
     c = np.asarray(contrib, np.float64)
     b = np.asarray(bases, np.float64)
@@ -80,7 +83,8 @@ def neuron_stats(contrib: np.ndarray, bases: np.ndarray, target: np.ndarray, y: 
     score = np.abs(coef) * np.sqrt(np.sum(b ** 2, axis=1))[:, None]
     return dict(t=[int(v) for v in np.argmax(score, axis=0)],
                 h=[round(float(v), 5) for v in helps],
-                m=[round(float(v), 5) for v in cc / energy])
+                m=[round(float(v), 5) for v in cc / energy],
+                s=[round(float(v), 5) for v in (c @ t) / energy])
 
 
 def distinctness(bases: np.ndarray) -> list[float]:
