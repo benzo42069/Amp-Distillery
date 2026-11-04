@@ -56,7 +56,7 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   border-style: solid; border-width: 0;
 }
-.panel::before { border-image: url(assets/glass-panel.svg) 52 fill / 52px / 36px stretch; }
+.panel::before { border-image: url(assets/glass-panel.svg) 84 fill / 84px / 36px stretch; }
 .chip::before, .run-item::before, .stat::before, .blend-row::before, .blender::before, .player::before, .files a::before {
   border-image: url(assets/glass-chip.svg) 12 fill / 12px stretch;
 }
@@ -342,7 +342,7 @@ pre.log {
 @media (max-width: 900px) {
   #trainBar.has-picks.away { display: flex; isolation: isolate; position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 20;
     align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; }
-  #trainBar::before { border-image: url(assets/glass-panel.svg) 52 fill / 52px / 36px stretch; }
+  #trainBar::before { border-image: url(assets/glass-panel.svg) 84 fill / 84px / 36px stretch; }
   #trainBarText { font-weight: 600; }
   .layout { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
   .main-col { gap: 16px; }

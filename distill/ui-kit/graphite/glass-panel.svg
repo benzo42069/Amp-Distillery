@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
- width="200" height="200" viewBox="0 0 200 200" version="1.1" inkscape:version="1.2.2" sodipodi:docname="glass-panel.svg">
-<title>Glass panel (9-slice: 52, outset 36)</title>
+ width="240" height="240" viewBox="0 0 240 240" version="1.1" inkscape:version="1.2.2" sodipodi:docname="glass-panel.svg">
+<title>Glass panel (9-slice: 84, outset 36)</title>
 <sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs>
-<linearGradient id="pbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.05"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0.02"/></linearGradient>
-<linearGradient id="pedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.5"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
- <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.35"/></linearGradient><filter id="pshadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter></defs>
+<linearGradient id="pbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.06"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0.025"/></linearGradient>
+<linearGradient id="pedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.62"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
+ <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.4"/></linearGradient><filter id="pshadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>
+<linearGradient id="plip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.09"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="phair" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".05"/><stop offset=".22" stop-color="#ffffff" stop-opacity=".42"/>
+ <stop offset=".6" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/></linearGradient>
+<radialGradient id="pglint" cx="0" cy="0" r="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.12"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0"/></radialGradient><clipPath id="pclip"><rect x="36" y="36" width="168" height="168" rx="14"/></clipPath></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Glass panel">
-<rect id="pshadowrect" inkscape:label="shadow" x="42" y="48" width="116" height="118" rx="14" fill="#000" fill-opacity=".6" filter="url(#pshadow)"/>
-<rect id="ptint" inkscape:label="tint" x="36" y="36" width="128" height="128" rx="14" fill="#0f151b" fill-opacity="0.72"/>
-<rect id="pbodyfill" inkscape:label="body" x="36" y="36" width="128" height="128" rx="14" fill="url(#pbody)"/>
-<rect id="pedgerect" inkscape:label="edge light" x="36.6" y="36.6" width="126.8" height="126.8" rx="13.4" fill="none" stroke="url(#pedge)" stroke-width="1.2"/>
+<rect id="pshadowrect" inkscape:label="shadow" x="42" y="48" width="156" height="158" rx="14" fill="#000" fill-opacity=".6" filter="url(#pshadow)"/>
+<rect id="ptint" inkscape:label="tint" x="36" y="36" width="168" height="168" rx="14" fill="#0f151b" fill-opacity="0.64"/>
+<rect id="pbodyfill" inkscape:label="body" x="36" y="36" width="168" height="168" rx="14" fill="url(#pbody)"/>
+<rect id="pliprect" inkscape:label="top lip" x="36" y="36" width="168" height="44" rx="14" fill="url(#plip)"/>
+<path id="phairline" inkscape:label="inner hairline" d="M45.8,37.6 H194.2" stroke="url(#phair)" stroke-width="1" fill="none"/>
+<rect id="pglintrect" inkscape:label="corner glint" x="36" y="36" width="48" height="48" rx="14" fill="url(#pglint)" clip-path="url(#pclip)"/>
+<rect id="pedgerect" inkscape:label="edge light" x="36.6" y="36.6" width="166.8" height="166.8" rx="13.4" fill="none" stroke="url(#pedge)" stroke-width="1.2"/>
 </g>
 </svg>

@@ -460,7 +460,7 @@ function placeLabels() {
  * The two blocks of layers are two shells; layers run pole to pole as bands. */
 
 let view = "wave", atom = null, lastSnapAt = -1e9;
-const ATOM = { shells: [3.0, 4.6], orbit: 7.2, core: 1.45 };
+const ATOM = { shells: [3.0, 4.6], orbit: 7.2 };
 const RED = new THREE.Color(0xff6b6b), QUIET = new THREE.Color(0x5e707c), WHITE = new THREE.Color(0xffffff);
 const X_AXIS = new THREE.Vector3(1, 0, 0), THREAD_SEG = 12;
 
@@ -511,37 +511,6 @@ function fibonacciSphere(n, r) {
     out.push(new THREE.Vector3(Math.cos(th) * rad * r, y * r, Math.sin(th) * rad * r));
   }
   return out;
-}
-
-// The core draws the excerpt around a circle: a polar ribbon of even thickness.
-const POLAR_N = 256;
-function fillPolar(pos, values, radius, amp, hw) {
-  const L = values.length, peak = Math.max(...targetValues.map(Math.abs), 1e-6);
-  const r = (k) => radius + amp * Math.max(-1.6, Math.min(1.6, values[Math.floor((((k + POLAR_N) % POLAR_N) / POLAR_N) * (L - 1))] / peak));
-  for (let k = 0; k < POLAR_N; k++) {
-    const th = (k / POLAR_N) * Math.PI * 2, d = (Math.PI * 2) / POLAR_N;
-    const p0 = [Math.cos(th - d) * r(k - 1), Math.sin(th - d) * r(k - 1)], p1 = [Math.cos(th + d) * r(k + 1), Math.sin(th + d) * r(k + 1)];
-    const tx = p1[0] - p0[0], ty = p1[1] - p0[1], len = Math.hypot(tx, ty) || 1, nx = (-ty / len) * hw, ny = (tx / len) * hw;
-    const x = Math.cos(th) * r(k), y = Math.sin(th) * r(k);
-    pos.set([x + nx, y + ny, 0, x - nx, y - ny, 0], k * 6);
-  }
-}
-function polarRibbon(values, radius, amp, hw, color, opacity) {
-  const g = new THREE.BufferGeometry(), idx = [];
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(POLAR_N * 6), 3));
-  for (let k = 0; k < POLAR_N; k++) {
-    const a = 2 * k, b = 2 * ((k + 1) % POLAR_N);
-    idx.push(a, a + 1, b, a + 1, b + 1, b);
-  }
-  g.setIndex(idx);
-  fillPolar(g.attributes.position.array, values, radius, amp, hw);
-  return new THREE.Mesh(g, ribbonMat(color, opacity));
-}
-// In the atom, red is kept for hurting neurons, so the output runs amber (far) to green (close).
-function outputColor(e) {
-  const lo = Math.log10(0.005), hi = Math.log10(0.5);
-  const t = Math.min(1, Math.max(0, (Math.log10(Math.max(e, 1e-6)) - lo) / (hi - lo)));
-  return new THREE.Color().lerpColors(GOOD, MID, t);
 }
 
 function buildAtom(t) {
@@ -620,32 +589,9 @@ function buildAtom(t) {
   const anchors = new THREE.Points(ag, neuronMaterial);
   anchors.frustumCulled = false;
   group.add(anchors);
-  // Core: the target as a white ribbon, the model's output as a thinner coloured one on top,
-  // always facing you. A soft glow sits behind.
-  const core = new THREE.Group();
-  const glow = new THREE.BufferGeometry();
-  glow.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3));
-  glow.setAttribute("tint", new THREE.BufferAttribute(new Float32Array([0.45, 0.8, 1]), 3));
-  glow.setAttribute("size", new THREE.BufferAttribute(new Float32Array([6]), 1));
-  glow.setAttribute("alpha", new THREE.BufferAttribute(new Float32Array([0.16]), 1));
-  core.add(new THREE.Points(glow, neuronMaterial));
-  const targetRing = polarRibbon(targetValues, ATOM.core, 0.32, 0.034, 0xffffff, 0.9);
-  targetRing.renderOrder = 4;
-  core.add(targetRing);
-  const outRing = polarRibbon(targetValues.map(() => 0), ATOM.core, 0.32, 0.019, 0xffb547, 0.7);
-  outRing.renderOrder = 5;
-  core.add(outRing);
-  // The target's centre line stays visible on top, so convergence reads as colour hugging white.
-  const tl = new THREE.BufferGeometry(), tlp = new Float32Array(POLAR_N * 6);
-  fillPolar(tlp, targetValues, ATOM.core, 0.32, 0);
-  tl.setAttribute("position", new THREE.BufferAttribute(tlp.filter((_, j) => j % 6 < 3), 3));
-  const centre = new THREE.LineLoop(tl, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false }));
-  centre.renderOrder = 7;
-  core.add(centre);
-  group.add(core);
   scene.add(group);
   atom = {
-    group, points, hurtPoints, tethers, threads, orbit, anchors, core, outRing, base, shellOf, N, guides, wake: 1,
+    group, points, hurtPoints, tethers, threads, orbit, anchors, base, shellOf, N, guides, wake: 1,
     anchorPos: teachers.map(() => new THREE.Vector3()), anchorFade: new Float32Array(teachers.length).fill(1),
     aim: { t: new Int16Array(N), state: new Int8Array(N), m: new Float32Array(N), thread: new Uint8Array(N) },
     streak: new Int8Array(N),
@@ -681,10 +627,6 @@ function atomSnapshot(s) {
   const cut = helpingM.length ? helpingM[Math.floor(helpingM.length * 0.6)] : 1;
   for (let i = 0; i < N; i++) atom.aim.thread[i] = atom.aim.state[i] > 0 && atom.aim.m[i] >= cut ? 1 : 0;
   atom.counts = [help, hurt, idle];
-  fillPolar(atom.outRing.geometry.attributes.position.array, s.y, ATOM.core, 0.32, 0.019);
-  atom.outRing.geometry.attributes.position.needsUpdate = true;
-  atom.outRing.material.color = outputColor(s.esr);
-  atom.esr = s.esr;
   lastSnapAt = performance.now();
   dirty = true;
 }
@@ -702,7 +644,7 @@ function updateAtom(dt) {
     const a = atom.phase + (2 * Math.PI * i) / nT;
     atom.anchorPos[i].set(Math.cos(a) * ATOM.orbit, 0, Math.sin(a) * ATOM.orbit).applyAxisAngle(X_AXIS, atom.orbit.rotation.x);
     atom.anchors.geometry.attributes.position.array.set(atom.anchorPos[i].toArray(), i * 3);
-    // Threads to a teacher behind the core would cross it; fade them out.
+    // Threads to a teacher behind the cloud would cross it; fade them out.
     const behind = atom.anchorPos[i].distanceTo(camera.position) - coreDist;
     atom.anchorFade[i] = Math.max(0, Math.min(1, 1 - behind / 3));
   }
@@ -768,7 +710,6 @@ function updateAtom(dt) {
   atom.tethers.geometry.attributes.position.needsUpdate = atom.tethers.geometry.attributes.color.needsUpdate = true;
   atom.threads.geometry.attributes.position.needsUpdate = true;
   atom.threads.geometry.attributes.color.needsUpdate = true;
-  atom.core.quaternion.copy(camera.quaternion);
   neuronMaterial.uniforms.scale.value = hurtMaterial.uniforms.scale.value = 300 * renderer.getPixelRatio() * ((free ? free.H : canvas.clientHeight) / 780);
   // Counts ease toward the latest snapshot instead of jumping.
   let changed = false;
@@ -780,14 +721,6 @@ function updateAtom(dt) {
   if (changed || !$("neuronCounts").textContent) {
     const [a, b2, c2] = atom.shown.map(Math.round);
     $("neuronCounts").textContent = `${a} helping · ${b2} hurting · ${c2} quiet`;
-  }
-  // Caption under the core.
-  // Caption: pinned under the scene at the bottom of the free area, clear of the neurons.
-  if (atom.esr != null && free) {
-    const cap = $("coreCap"), [, qt] = quality(atom.esr);
-    const txt = `core · target vs your model · ${fmtEsr(atom.esr)} ${qt}`;
-    if (cap.textContent !== txt) cap.textContent = txt;
-    cap.style.transform = `translate(${(free.left + free.right) / 2}px, ${free.bottom + 2}px) translate(-50%, -100%)`;
   }
 }
 

@@ -26,7 +26,7 @@ Open Font License, see `Geist-OFL.txt`) so the dashboard looks the same offline 
 
   | Asset | Slice | Outset | Used for |
   |---|---|---|---|
-  | `glass-panel.svg` | 52 | 36 (drop shadow) | Library, New blend, Runs, monitor log drawer |
+  | `glass-panel.svg` | 84 | 36 (drop shadow) | Library, New blend, Runs, monitor log drawer |
   | `glass-chip.svg`, `-selected` | 12 | – | Run items, stats, blend rows, players, HUD chips |
   | `glass-button.svg`, `-hover`, `-pressed` | 12 | – | Secondary buttons |
   | `btn-primary.svg`, `-hover`, `-pressed` | 12 | – | Train, Export |
