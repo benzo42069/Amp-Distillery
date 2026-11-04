@@ -304,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path[len("/static/"):])
             if path == "/api/library":
                 return self._json(STATE.library_rows())
+            if path == "/api/library-folder":
+                return self._json(dict(folder=str(T.LIBRARY), exists=T.LIBRARY.is_dir()))
             if path == "/api/signals":
                 return self._json(signals())
             if path == "/api/runs":

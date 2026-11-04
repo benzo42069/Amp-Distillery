@@ -1,8 +1,10 @@
 # amp-distillery
 
-**Start here:** double-click `Distill Dashboard.command` to blend NAM models from this
-library into one new model. See [`distill/README.md`](distill/README.md).
+**Start here:** double-click `Distill Dashboard.command` to blend NAM models into one new
+model. See [`distill/README.md`](distill/README.md).
 
-- Amp-pack folders (and their `.zip` originals): the 584 teacher `.nam` models.
+Teacher models are not kept in this repo. Put your `.nam` files in `~/NAM` (one folder per
+pack), or point `DISTILL_TEACHERS` at another folder.
+
 - `distill/`: the blending pipeline and dashboard.
 - `gain/`, `qualification/`, `triage/`: earlier research records, kept for reference.
