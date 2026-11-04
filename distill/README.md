@@ -55,15 +55,22 @@ floating across the top:
   others on this excerpt, so their shares can't be told apart and are approximate.)
 - **Neurons view** (Mix runs; the default, switch with *Neurons / Waveform*): the student's
   neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather) form two
-  slowly spinning shells, one per block of layers, with the teachers orbiting outside. Every 50 steps
-  training splits the output into each neuron's exact contribution and checks it:
-  - **helping** (the output would be worse without it): tinted toward the teacher its
-    contribution most resembles, threaded to that teacher, sized by how much it adds;
-  - **hurting** (the output would match better without it right now): turns red, lets go and
-    falls out of the sphere, and floats back if it starts helping again;
-  - **quiet**: small and grey.
-  Nothing is pruned; this only shows what each neuron is doing. Neurons work as a team, so one
-  that hurts on its own can still be part of a fix that is forming.
+  slowly spinning shells, one per block of layers, with the teachers orbiting outside. All of
+  them are on screen from the first step, because the network's size is fixed; what changes is
+  what they have learned. Snapshots come every 50 steps, and more often in the first 50, where
+  the network changes fastest. Each snapshot splits the output into each neuron's exact
+  contribution and checks it:
+  - **growing**: a neuron starts as a faint seed and grows as it learns its part of the tone,
+    measured as how much of the target it supplies (full size at about an even share). As it
+    forms, a thread reaches out to it from the teacher its contribution most resembles, and it
+    takes on that teacher's colour. Once training settles, only the strongest helpers keep a
+    faint thread;
+  - **hurting** (a formed neuron the output would match better without, right now): turns red,
+    lets go and falls out of the sphere, and floats back if it starts helping again;
+  - **not formed yet**: small and grey.
+  The counts under the share panel give the total, how many have formed and how many are
+  hurting. Nothing is pruned; this only shows what each neuron is doing. Neurons work as a team,
+  so one that hurts on its own can still be part of a fix that is forming.
 - **Log** opens the training log in a drawer; Escape closes it, and Escape again (or
   **Dashboard**) goes back to the dashboard.
 

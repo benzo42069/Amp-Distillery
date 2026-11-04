@@ -178,7 +178,7 @@ function addSnapshot(s) {
     shareTrail.push(s.shares.slice());
     if (shareTrail.length > 14) shareTrail.shift();
   }
-  if (atom) atomSnapshot(s);
+  if (atom) { atomQueue.push(s); if (atomQueue.length > 14) atomQueue.splice(0, atomQueue.length - 14); }
 }
 
 /* ---------- teachers: where the student's sound comes from ----------
@@ -596,21 +596,33 @@ function buildAtom(t) {
   atom = {
     group, points, hurtPoints, tethers, threads, orbit, anchors, base, shellOf, N, guides, wake: 1,
     anchorPos: teachers.map(() => new THREE.Vector3()), anchorFade: new Float32Array(teachers.length).fill(1),
-    aim: { t: new Int16Array(N), state: new Int8Array(N), m: new Float32Array(N), thread: new Uint8Array(N) },
+    aim: { t: new Int16Array(N), state: new Int8Array(N), m: new Float32Array(N), thread: new Uint8Array(N), g: new Float32Array(N) },
+    grow: new Float32Array(N), reach: new Float32Array(N), applied: 0,
     streak: new Int8Array(N),
-    fall: new Float32Array(N), color: Array.from({ length: N }, () => QUIET.clone()), size: new Float32Array(N).fill(0.32),
-    alpha: new Float32Array(N).fill(0.45), spin: [0, 0], phase: 0, counts: [0, 0, 0], shown: [0, 0, 0], esr: null, time: 0,
+    fall: new Float32Array(N), color: Array.from({ length: N }, () => QUIET.clone()), size: new Float32Array(N).fill(0.14),
+    alpha: new Float32Array(N).fill(0.22), spin: [0, 0], phase: 0, counts: [0, 0, 0], shown: [0, 0, 0], time: 0,
   };
   $("viewSeg").hidden = false;
   setView(readView());
 }
 
+const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+// Snapshots can arrive in a burst (the first steps are recorded densely, and opening the
+// monitor mid-run delivers everything since). The atom takes them one at a time so the
+// growth plays out instead of jumping.
+const atomQueue = [], ATOM_STEP_MS = 260;
+
 // Thresholds scale with the run: a neuron counts as helping or hurting when its effect is a
 // real fraction of a typical neuron's, and as quiet when its energy is tiny. A neuron is
 // only shown as hurting after two snapshots in a row, so one noisy reading doesn't drop it.
+// Growth: every neuron exists from the first step (the network's size is fixed), but it only
+// becomes part of the tone as it learns. `s` is how much of the target each neuron supplies;
+// an even share is 1/N, and a neuron is drawn fully grown once it supplies about that much.
+// Runs recorded before `s` existed show every neuron grown.
 function atomSnapshot(s) {
   if (!s.neurons) return;
-  const { t, h, m } = s.neurons, N = atom.N;
+  const { t, h, m } = s.neurons, N = atom.N, sup = s.neurons.s;
+  for (let i = 0; i < N; i++) atom.aim.g[i] = sup ? smooth(0.15 / N, 1 / N, sup[i]) : 1;
   const mags = h.map(Math.abs).sort((a, b) => a - b), med = mags[Math.floor(mags.length / 2)] || 0;
   const mmax = Math.max(...m, 1e-9), eps = 0.15 * med, quiet = 0.01 * mmax;
   let help = 0, hurt = 0, idle = 0;
@@ -618,25 +630,30 @@ function atomSnapshot(s) {
   for (let i = 0; i < N; i++) {
     atom.aim.t[i] = t[i];
     atom.aim.m[i] = Math.sqrt(m[i] / mmax);
-    const raw = m[i] < quiet ? 0 : h[i] > eps ? 1 : h[i] < -eps ? -1 : 0;
+    // A neuron that hasn't formed isn't part of the tone yet, so it can't be dropped from it.
+    const raw = m[i] < quiet ? 0 : h[i] > eps ? 1 : h[i] < -eps && atom.aim.g[i] >= 0.35 ? -1 : 0;
     atom.streak[i] = raw < 0 ? Math.min(9, atom.streak[i] + 1) : 0;
     const prev = atom.aim.state[i];
     const st = raw < 0 ? (atom.streak[i] >= 2 ? -1 : prev === -1 ? -1 : prev) : raw;
     atom.aim.state[i] = st;
-    if (st > 0) { help++; helpingM.push(atom.aim.m[i]); } else if (st < 0) hurt++; else idle++;
+    if (st < 0) hurt++; else if (atom.aim.g[i] >= 0.5) { help++; if (st > 0) helpingM.push(atom.aim.m[i]); } else idle++;
   }
   // Threads only for the strongest ~40% of helping neurons.
   helpingM.sort((a, b) => a - b);
   const cut = helpingM.length ? helpingM[Math.floor(helpingM.length * 0.6)] : 1;
-  for (let i = 0; i < N; i++) atom.aim.thread[i] = atom.aim.state[i] > 0 && atom.aim.m[i] >= cut ? 1 : 0;
+  for (let i = 0; i < N; i++) atom.aim.thread[i] = atom.aim.state[i] > 0 && atom.aim.g[i] >= 0.5 && atom.aim.m[i] >= cut ? 1 : 0;
   atom.counts = [help, hurt, idle];
   lastSnapAt = performance.now();
   dirty = true;
 }
 
 const tmpColor = new THREE.Color(), tmpA = new THREE.Vector3(), tmpC = new THREE.Vector3();
+const P0 = [0, 0, 0], P1 = [0, 0, 0], ZERO8 = new Float32Array(8), SEED_SIZE = 0.14, SEED_ALPHA = 0.22;
 function updateAtom(dt) {
-  if (!atom || view !== "atom") return;
+  if (!atom) return;
+  const nowMs = performance.now();
+  if (atomQueue.length && nowMs - atom.applied >= ATOM_STEP_MS) { atom.applied = nowMs; atomSnapshot(atomQueue.shift()); }
+  if (view !== "atom") return;
   const k = reduceMotion ? 1 : 1 - Math.exp(-dt / 400), sec = dt / 1000;
   atom.time += sec;
   const w = atom.wake; // eases to 0 before the monitor goes to sleep, so the spin settles instead of freezing
@@ -669,13 +686,19 @@ function updateAtom(dt) {
     const x = b.x * cos[sh] - b.z * sin[sh], z = b.x * sin[sh] + b.z * cos[sh];
     const out = 1 + 0.22 * f;
     pos[i * 3] = x * out; pos[i * 3 + 1] = b.y * out - 2.2 * f; pos[i * 3 + 2] = z * out;
-    const goalColor = st > 0 ? tmpColor.set(TEACHER_COLORS[atom.aim.t[i] % 8]).lerp(WHITE, 0.12) : st < 0 ? RED : QUIET;
+    // The thread reaches out from the teacher first; the neuron grows as it arrives.
+    const ga = atom.aim.g[i];
+    atom.reach[i] += (ga - atom.reach[i]) * (ga > atom.reach[i] ? k * 0.55 : k);
+    atom.grow[i] += (Math.min(ga, atom.reach[i]) - atom.grow[i]) * k;
+    const gr = atom.grow[i];
+    const goalColor = st < 0 ? RED : st > 0 ? tmpColor.set(TEACHER_COLORS[atom.aim.t[i] % 8]).lerp(WHITE, 0.12).lerp(QUIET, 1 - gr) : QUIET;
     atom.color[i].lerp(goalColor, k);
     tint.set([atom.color[i].r, atom.color[i].g, atom.color[i].b], i * 3);
-    const goalSize = st > 0 ? 0.42 + 1.1 * atom.aim.m[i] : st < 0 ? 0.6 : 0.32;
+    const full = st > 0 ? 0.42 + 1.1 * atom.aim.m[i] : st < 0 ? 0.6 : 0.32;
+    const goalSize = st < 0 ? full : SEED_SIZE + (full - SEED_SIZE) * gr;
     atom.size[i] += (goalSize - atom.size[i]) * k;
     size[i] = atom.size[i];
-    const goalAlpha = st > 0 ? 0.95 : st < 0 ? 0.3 : 0.45;
+    const goalAlpha = st < 0 ? 0.3 : SEED_ALPHA + ((st > 0 ? 0.95 : 0.45) - SEED_ALPHA) * gr;
     atom.alpha[i] += (goalAlpha - atom.alpha[i]) * k;
     alpha[i] = atom.alpha[i] * (1 - f * 0.8);
     // The hurting layer takes over as the neuron falls: solid red, ring, pulsing size.
@@ -689,23 +712,33 @@ function updateAtom(dt) {
       const ta2 = 0.35 * f;
       thc.set([1, 0.42, 0.42, ta2, 1, 0.42, 0.42, ta2], o * 8);
     }
-    // Thread: a quadratic curve from the neuron, bowing outward, toward its teacher's anchor.
+    // Thread: a curve from the teacher's anchor, bowing outward, to the neuron. While a neuron
+    // forms, its thread reaches out from the teacher with a bright tip; once formed, only the
+    // strongest helpers keep a faint thread, brightest at the neuron's end.
     const ti = atom.aim.t[i] % nT, anc = atom.anchorPos[ti];
-    const on = atom.aim.thread[i] ? (1 - f) * atom.anchorFade[ti] : 0;
-    const ta = on * (0.04 + 0.18 * atom.aim.m[i]), tEnd = on * 0.04;
+    const vis = (1 - f) * atom.anchorFade[ti];
+    const growing = Math.min(1, Math.max(0, (ga - atom.reach[i]) * 5)) * vis;
+    const keep = atom.aim.thread[i] ? vis * Math.min(1, atom.reach[i] * 1.5) : 0;
+    const ta = keep * (0.04 + 0.18 * atom.aim.m[i]), tEnd = keep * 0.04;
+    const reach = atom.reach[i], c = tmpColor.set(TEACHER_COLORS[ti % 8]);
     tmpA.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
     tmpC.copy(tmpA).multiplyScalar(1.35);
-    const c = atom.color[i];
-    let px = tmpA.x, py = tmpA.y, pz = tmpA.z;
-    for (let s = 1; s <= segs; s++) {
-      const u = s / segs, w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
-      const qx = w0 * tmpA.x + w1 * tmpC.x + w2 * anc.x, qz = w0 * tmpA.z + w1 * tmpC.z + w2 * anc.z;
-      const qy = Math.max(w0 * tmpA.y + w1 * tmpC.y + w2 * anc.y, Math.min(tmpA.y, anc.y) - 0.6); // no drooping loops
-      const o = (i * segs + s - 1);
-      tp.set([px, py, pz, qx, qy, qz], o * 6);
-      const a0 = ta + (tEnd - ta) * ((s - 1) / segs), a1 = ta + (tEnd - ta) * (s / segs);
-      tc.set([c.r, c.g, c.b, a0, c.r, c.g, c.b, a1], o * 8);
-      px = qx; py = qy; pz = qz;
+    const at = (u, out) => {
+      const w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u; // u = 0 at the teacher, 1 at the neuron
+      out[0] = w0 * anc.x + w1 * tmpC.x + w2 * tmpA.x; out[2] = w0 * anc.z + w1 * tmpC.z + w2 * tmpA.z;
+      out[1] = Math.max(w0 * anc.y + w1 * tmpC.y + w2 * tmpA.y, Math.min(tmpA.y, anc.y) - 0.6); // no drooping loops
+    };
+    const lit = (u) => {
+      const tip = reach > 0.001 ? Math.pow(Math.min(1, u / reach), 3) : 0;
+      return Math.max(tEnd + (ta - tEnd) * u, growing * (0.06 + 0.7 * tip));
+    };
+    for (let sg = 0; sg < segs; sg++) {
+      const u0 = sg / segs, u1 = Math.min((sg + 1) / segs, reach), o = i * segs + sg;
+      if (u0 >= reach || (ta < 0.002 && growing < 0.002)) { tc.set(ZERO8, o * 8); continue; }
+      at(u0, P0); at(u1, P1);
+      tp.set([P0[0], P0[1], P0[2], P1[0], P1[1], P1[2]], o * 6);
+      const hot = growing * Math.pow(Math.min(1, u1 / Math.max(reach, 1e-3)), 6); // the tip runs whiter
+      tc.set([c.r, c.g, c.b, lit(u0), c.r + (1 - c.r) * hot * 0.6, c.g + (1 - c.g) * hot * 0.6, c.b + (1 - c.b) * hot * 0.6, lit(u1)], o * 8);
     }
   }
   for (const key of ["position", "tint", "size", "alpha"]) atom.points.geometry.attributes[key].needsUpdate = true;
@@ -722,8 +755,8 @@ function updateAtom(dt) {
     atom.shown[j] = Math.abs(atom.counts[j] - next) < 0.5 ? atom.counts[j] : next;
   }
   if (changed || !$("neuronCounts").textContent) {
-    const [a, b2, c2] = atom.shown.map(Math.round);
-    $("neuronCounts").textContent = `${a} helping · ${b2} hurting · ${c2} quiet`;
+    const [a, b2] = atom.shown.map(Math.round);
+    $("neuronCounts").textContent = `${atom.N} neurons · ${a} formed · ${b2} hurting`;
   }
 }
 

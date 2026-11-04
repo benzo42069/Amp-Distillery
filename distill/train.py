@@ -253,7 +253,7 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
                      mix=eye[0:1] if morph else None, excerpt=data["excerpt"], layout=model.neuron_layout)
     write_progress(run_dir, dict(status, step=0, elapsed=0.0))
     for step in range(1, r["steps"] + 1):
-        if step == 1 or step % SNAPSHOT_EVERY == 0:
+        if snapshot_due(step):
             snap.take(model, step - 1)
         starts = torch.from_numpy(rng.integers(0, len(data["x"]) - seg + 1, batch)).to(device)
         xb = xp[starts[:, None] + idx]
@@ -329,6 +329,14 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
 
 
 SNAPSHOT_EVERY = 50
+# Extra snapshots in the first steps, where the network changes fastest, so the monitor can
+# show its neurons forming instead of jumping straight to a half-trained network.
+SNAPSHOT_EARLY = (0, 4, 8, 12, 16, 20, 25, 30, 35, 40, 45)
+
+
+def snapshot_due(step: int) -> bool:
+    """Whether to snapshot before training step `step` (1-based), i.e. at step - 1."""
+    return (step - 1) in SNAPSHOT_EARLY or step % SNAPSHOT_EVERY == 0
 SNAPSHOT_LEN = 2048  # about 43 ms at 48 kHz: a few cycles of a low guitar note
 
 
