@@ -16,7 +16,8 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parent.parent
 RUNNER_DIR = REPO / "qualification" / "runner"
-RUNNER_BIN = RUNNER_DIR / "target" / "release" / "nam-qualification"
+# A container ships a prebuilt renderer and points DISTILL_RUNNER at it.
+RUNNER_BIN = Path(os.environ.get("DISTILL_RUNNER") or RUNNER_DIR / "target" / "release" / "nam-qualification")
 # Teacher models live outside the repo: ~/NAM by default, or the folder in DISTILL_TEACHERS.
 # One subfolder per pack shows up as one group in the dashboard.
 LIBRARY = Path(os.environ.get("DISTILL_TEACHERS") or Path.home() / "NAM").expanduser()
@@ -35,6 +36,8 @@ def sha256(path: str | Path) -> str:
 def ensure_runner() -> Path:
     """Build the Rust renderer the first time it is needed."""
     if not RUNNER_BIN.exists():
+        if os.environ.get("DISTILL_RUNNER"):
+            raise FileNotFoundError(f"DISTILL_RUNNER points at {RUNNER_BIN}, which does not exist")
         print("Building the Rust NAM renderer (one-time, about a minute)...", flush=True)
         subprocess.run(["cargo", "build", "--release"], cwd=RUNNER_DIR, check=True)
     return RUNNER_BIN

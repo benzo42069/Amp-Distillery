@@ -5,6 +5,7 @@
   train  RECIPE.json [--steps N] [--out DIR]   render teachers, train, export .nam file(s)
   export RUN_DIR --blend LABEL=W [...] --name NAME
                                                morph runs: write a new blend point as a .nam
+  bench  [--teacher A.nam ...] [--steps N ...]  time renders and training on this machine
 """
 from __future__ import annotations
 
@@ -75,6 +76,16 @@ def main(argv=None):
     s.add_argument("--blend", nargs="+", required=True, metavar="LABEL=WEIGHT")
     s.add_argument("--name", required=True)
     s.set_defaults(fn=cmd_export)
+    s = sub.add_parser("bench")
+    s.add_argument("--teacher", action="append", help="a teacher .nam (repeat); default: synthetic")
+    s.add_argument("--teachers", type=int, default=2, help="how many synthetic teachers (default 2)")
+    s.add_argument("--steps", type=int, action="append", help="run length (repeat); default 2000 and 12000")
+    s.add_argument("--student", default="standard", choices=["standard", "lite", "feather"])
+    s.add_argument("--device", default="auto")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--price", type=float, default=0.58, help="GPU $/hour for the cost column")
+    s.add_argument("--out", help="output folder (default ./bench-output)")
+    s.set_defaults(fn=lambda a: __import__("distill.bench", fromlist=["main"]).main(a))
     a = p.parse_args(argv)
     a.fn(a)
 

@@ -46,6 +46,7 @@ gain/artifacts/
 # distill outputs and local environment
 runs/
 .venv/
+bench-output/
 
 # Teacher models live outside the repo (~/NAM, or DISTILL_TEACHERS), never in git.
 *.nam
