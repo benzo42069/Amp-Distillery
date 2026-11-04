@@ -7,24 +7,33 @@ and the renderer source, and the build workflow fails if any `.nam` file is in t
 - **Build:** `docker build -t distill-worker .` from the repo root.
 - **Published image:** every push that touches Distill or the renderer runs
   `.github/workflows/worker-image.yml`, which pushes `ghcr.io/benzo42069/distill-worker:<branch>`.
+  This needs GitHub Actions to be enabled.
+- **Serverless, later:** RunPod can build the endpoint image itself from this repo's
+  Dockerfile (its GitHub integration), with no Actions and no registry. The amp packs stay out of
+  the image either way, but RunPod's builder would download the whole repo to build it.
 
 ## Benchmark on a RunPod Pod
 
-1. **Make a GitHub token RunPod can pull with.** On GitHub go to *Settings → Developer settings →
-   Personal access tokens → Tokens (classic)*. Generate one with only `read:packages`.
-2. **Give it to RunPod.** In the RunPod console go to *Settings → Container Registry Auth* and add:
-   - registry `ghcr.io`
-   - username `benzo42069`
-   - the token as the password
-3. **Start a Pod.** Use *Pods → Deploy*. Pick an **RTX A4000** or **RTX 4000 Ada**, on-demand, not spot.
-   Choose *Edit template* and set:
-   - **Container image:** `ghcr.io/benzo42069/distill-worker:<branch>`, where `<branch>` is the
-     branch name with `/` replaced by `-`
-   - **Registry credentials:** the one from step 2
-   - **Container disk:** 20 GB
-4. **Read the results.** Open the Pod's **Logs**. The benchmark starts by itself and runs a Quick
-   (2,000-step) and a Normal (12,000-step) Standard run on two synthetic teachers. It finishes with
-   a table:
+The setup script needs no container registry and no GitHub Actions.
+
+1. **Make a read-only GitHub token.** On GitHub go to *Settings → Developer settings →
+   Fine-grained tokens*. Give it access to this repo only, with **Contents: read**.
+2. **Start a Pod.** In RunPod use *Pods → Deploy*. Pick an **RTX A4000** or **RTX 4000 Ada**,
+   on-demand, with the **RunPod PyTorch** template.
+3. **Run the script.** Choose *Connect → Web terminal* and paste:
+
+   ```
+   export GITHUB_TOKEN=github_pat_...
+   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+     https://raw.githubusercontent.com/benzo42069/amp-distillery/distill-worker-image/distill/pod-setup.sh | bash
+   ```
+
+   The script:
+   - downloads only `distill/` and the renderer source, and prints `.nam files: 0` to confirm
+     no amp packs came with it;
+   - builds the renderer, which takes about a minute;
+   - runs a Quick (2,000-step) and a Normal (12,000-step) Standard run on two synthetic teachers;
+   - finishes with a table:
 
    ```
    run           steps/s   render    train    total     cost  best val ESR
@@ -32,7 +41,11 @@ and the renderer source, and the build workflow fails if any `.nam` file is in t
    bench-12000     ...
    ```
 
-5. **Stop the Pod** when the table is in. It keeps billing while it idles.
+4. **Stop the Pod** when the table is in. It bills until you stop it.
+
+The published image can also be used directly (*Edit template → Container image*
+`ghcr.io/benzo42069/distill-worker:<branch>`, with a `read:packages` token as the registry
+credential). That needs the GitHub Actions workflow to have run.
 
 ## Compare with the Mac (CUDA parity)
 

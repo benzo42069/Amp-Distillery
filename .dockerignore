@@ -6,6 +6,9 @@
 !qualification/pinned-core/
 !qualification/runner/
 **/target/
+# The renderer's test fixtures include small .nam files; the build doesn't need them.
+qualification/runner/tests/
+qualification/pinned-core/tests/
 **/__pycache__/
 **/*.pyc
 distill/ui-kit/*.png
