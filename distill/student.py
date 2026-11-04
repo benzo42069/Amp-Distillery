@@ -30,6 +30,8 @@ PRESETS = {
              dict(channels=6, head_size=1, kernel_size=3, dilations=_LONG)],
     "feather": [dict(channels=8, head_size=4, kernel_size=3, dilations=_SHORT),
                 dict(channels=4, head_size=1, kernel_size=3, dilations=_LONG)],
+    "nano": [dict(channels=4, head_size=2, kernel_size=3, dilations=_SHORT),
+             dict(channels=2, head_size=1, kernel_size=3, dilations=_LONG)],
 }
 HEAD_SCALE = 0.02
 

@@ -198,7 +198,7 @@ def start_training(body: dict) -> dict:
         if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
             raise ValueError("Every tone band needs at least one model above zero.")
     recipe = dict(name=name, mode="morph" if body.get("mode") == "morph" else "mix",
-                  student=body.get("student") if body.get("student") in ("standard", "lite", "feather") else "standard",
+                  student=body.get("student") if body.get("student") in ("standard", "lite", "feather", "nano") else "standard",
                   steps=int(min(max(int(body.get("steps", 12000)), 100), 200000)),
                   teachers=clean)
     for key in ("input", "validation_input"):
