@@ -4,13 +4,13 @@
    height="64"
    viewBox="0 0 64 64"
    version="1.1"
-   id="svg25"
+   id="svg41"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
      id="title2">Glass chip (9-slice: 12)</title>
   <defs
-     id="defs19">
+     id="defs33">
     <linearGradient
        id="cbody"
        x1="0"
@@ -37,7 +37,7 @@
       <stop
          offset="0"
          stop-color="#e6f9ff"
-         stop-opacity="0.42"
+         stop-opacity="0.5"
          id="stop10" />
       <stop
          offset=".3"
@@ -52,8 +52,52 @@
       <stop
          offset="1"
          stop-color="#6fe3ff"
-         stop-opacity="0.28"
+         stop-opacity="0.3"
          id="stop16" />
+    </linearGradient>
+    <linearGradient
+       id="clip"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#e6f9ff"
+         stop-opacity="0.08"
+         id="stop19" />
+      <stop
+         offset="1"
+         stop-color="#e6f9ff"
+         stop-opacity="0"
+         id="stop21" />
+    </linearGradient>
+    <linearGradient
+       id="chair"
+       x1="0"
+       y1="0"
+       x2="1"
+       y2="0">
+      <stop
+         offset="0"
+         stop-color="#ffffff"
+         stop-opacity=".05"
+         id="stop24" />
+      <stop
+         offset=".22"
+         stop-color="#ffffff"
+         stop-opacity=".42"
+         id="stop26" />
+      <stop
+         offset=".6"
+         stop-color="#ffffff"
+         stop-opacity=".12"
+         id="stop28" />
+      <stop
+         offset="1"
+         stop-color="#ffffff"
+         stop-opacity=".03"
+         id="stop30" />
     </linearGradient>
   </defs>
   <g
@@ -66,7 +110,7 @@
        height="64"
        rx="10"
        fill="#0f151b"
-       fill-opacity="0.62" />
+       fill-opacity="0.56" />
     <rect
        id="cbodyfill"
        x="0"
@@ -75,6 +119,20 @@
        height="64"
        rx="10"
        fill="url(#cbody)" />
+    <rect
+       id="cliprect"
+       x="0"
+       y="0"
+       width="64"
+       height="10"
+       rx="10"
+       fill="url(#clip)" />
+    <path
+       id="chairline"
+       d="M7.0,1.6 H57.0"
+       stroke="url(#chair)"
+       stroke-width="1"
+       fill="none" />
     <rect
        id="cedgerect"
        x="0.6"

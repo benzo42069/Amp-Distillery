@@ -6,11 +6,16 @@
 <sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs>
 <linearGradient id="gbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.05"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0.02"/></linearGradient>
-<linearGradient id="gedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.45"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
- <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.3"/></linearGradient></defs>
+<linearGradient id="gedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.52"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
+ <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.32"/></linearGradient>
+<linearGradient id="glip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.09"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="ghair" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".05"/><stop offset=".22" stop-color="#ffffff" stop-opacity=".42"/>
+ <stop offset=".6" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Button">
-<rect id="gtint" inkscape:label="tint" x="0" y="0" width="80" height="40" rx="10" fill="#0f151b" fill-opacity="0.66"/>
+<rect id="gtint" inkscape:label="tint" x="0" y="0" width="80" height="40" rx="10" fill="#0f151b" fill-opacity="0.6"/>
 <rect id="gbodyfill" inkscape:label="body" x="0" y="0" width="80" height="40" rx="10" fill="url(#gbody)"/>
+<rect id="gliprect" inkscape:label="top lip" x="0" y="0" width="80" height="10" rx="10" fill="url(#glip)"/>
+<path id="ghairline" inkscape:label="inner hairline" d="M7.0,1.6 H73.0" stroke="url(#ghair)" stroke-width="1" fill="none"/>
 <rect id="gedgerect" inkscape:label="edge light" x="0.6" y="0.6" width="78.8" height="38.8" rx="9.4" fill="none" stroke="url(#gedge)" stroke-width="1.2"/>
 </g>
 </svg>

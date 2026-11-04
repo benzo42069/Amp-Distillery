@@ -4,13 +4,13 @@
    height="40"
    viewBox="0 0 80 40"
    version="1.1"
-   id="svg25"
+   id="svg41"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <title
      id="title2">Secondary button, pressed (9-slice: 12)</title>
   <defs
-     id="defs19">
+     id="defs33">
     <linearGradient
        id="qbody"
        x1="0"
@@ -55,6 +55,50 @@
          stop-opacity="0.2"
          id="stop16" />
     </linearGradient>
+    <linearGradient
+       id="qlip"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#e6f9ff"
+         stop-opacity="0.02"
+         id="stop19" />
+      <stop
+         offset="1"
+         stop-color="#e6f9ff"
+         stop-opacity="0"
+         id="stop21" />
+    </linearGradient>
+    <linearGradient
+       id="qhair"
+       x1="0"
+       y1="0"
+       x2="1"
+       y2="0">
+      <stop
+         offset="0"
+         stop-color="#ffffff"
+         stop-opacity=".05"
+         id="stop24" />
+      <stop
+         offset=".22"
+         stop-color="#ffffff"
+         stop-opacity=".42"
+         id="stop26" />
+      <stop
+         offset=".6"
+         stop-color="#ffffff"
+         stop-opacity=".12"
+         id="stop28" />
+      <stop
+         offset="1"
+         stop-color="#ffffff"
+         stop-opacity=".03"
+         id="stop30" />
+    </linearGradient>
   </defs>
   <g
      id="layer1">
@@ -75,6 +119,20 @@
        height="40"
        rx="10"
        fill="url(#qbody)" />
+    <rect
+       id="qliprect"
+       x="0"
+       y="0"
+       width="80"
+       height="10"
+       rx="10"
+       fill="url(#qlip)" />
+    <path
+       id="qhairline"
+       d="M7.0,1.6 H73.0"
+       stroke="url(#qhair)"
+       stroke-width="1"
+       fill="none" />
     <rect
        id="qedgerect"
        x="0.6"
