@@ -40,8 +40,8 @@ hold no database or storage keys** (section 6).
 - **Email must be verified** before the free credit grant is paid. Google and Apple count as
   verified; email users are verified by using the link or code.
 - **Sign in with Apple, setup:**
-  1. Apple Developer Program membership (paid yearly), enrolled as Abyssal Audio LLC. **An LLC
-     needs a D-U-N-S number first, which can take weeks**, so start this on day 0 (milestone M0b).
+  1. Apple Developer Program membership (paid yearly). **Abyssal Audio LLC already has one and a
+     D-U-N-S number**; the account details are needed before M2.
   2. In the developer console: a **Services ID** (this is the Supabase "Client ID"), with the
      website domain and the return URL `https://<project>.supabase.co/auth/v1/callback`
      (or our own auth domain if we put one in front).
@@ -54,8 +54,6 @@ hold no database or storage keys** (section 6).
      sending domain and From address in Apple's "Sign in with Apple for Email Communication"
      settings, with SPF/DKIM set up for the sender.
   6. Use Apple's official button artwork and wording; their guidelines require it.
-  - If Apple enrolment is still pending at launch, launch with Google and email and switch the
-    Apple button on when it clears. Nothing else depends on it.
 - **Accounts with the same email** from different methods are linked by Supabase when the email
   is verified on both, so a person doesn't end up with two balances (confirm the project setting,
   section 14). Relay addresses won't match a Google email; that's expected and fine.
@@ -269,9 +267,9 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 | Milestone | Delivers | Done when |
 |---|---|---|
 | **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set |
-| **M0b Paperwork (start day 0, runs alongside)** | Buy the domain; point DNS at Cloudflare; apply for the D-U-N-S number and Apple Developer enrolment; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
+| **M0b Paperwork (start day 0, runs alongside)** | Buy the domain; point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
 | **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model |
-| **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + email (link and code) login, free grant; Apple when enrolment clears | A new user signs in and sees 34,000 credits; anon key can read nothing |
+| **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing |
 | **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table |
 | **M4 Payments** | Products, API-created checkout, webhook, ledger rows, buy-credits page | A test purchase adds credits exactly once (replayed webhook does nothing); full and partial refunds remove the right amount |
 | **M5 Launch prep** | Landing page, Terms/Privacy, rate limits, monitoring, account deletion, Apple secret rotation reminder | Launch checklist below all ticked |
@@ -284,7 +282,6 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 - [ ] Supabase on Pro with backups; **a backup restored once** to a scratch project to prove it works
 - [ ] RLS tested with the anon key, a signed-in user and a second account
 - [ ] Apple: Services ID, key, secret expiry date in the calendar, relay email domain registered
-      (or the Apple button hidden until it is)
 - [ ] Email sender domain verified (SPF/DKIM); login link and code reach Gmail, iCloud and Outlook
 - [ ] Lemon Squeezy: live mode, webhook secret set, test purchase, replay and refund done
 - [ ] Terms, Privacy and refund policy published and linked from sign-up
@@ -318,8 +315,9 @@ Claims the plan depends on that should be confirmed against current docs:
 
 ## 16. Open questions
 
+Settled: library cap is 200 MB per user; Abyssal Audio LLC has a D-U-N-S number and an Apple
+Developer account (details to come before deploy).
+
 - Pricing after the benchmark: is $5 / 50,000 right, and what's the bigger pack?
-- Does Abyssal Audio LLC already have a D-U-N-S number or an Apple Developer account?
-- Is a 200 MB library cap per user right?
 - Which domain?
 - Has Lemon Squeezy sent a Stripe Managed Payments migration notice?
