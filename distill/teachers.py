@@ -139,7 +139,7 @@ def render_many(jobs: list[dict], x: np.ndarray, cache_dir: Path, input_tag: str
                 workers: int | None = None, on_done=None) -> list[np.ndarray]:
     """jobs: dicts with 'path' and 'gain_db'. Renders in parallel, preserves order."""
     ensure_runner()
-    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    workers = workers or int(os.environ.get("DISTILL_RENDER_WORKERS") or 0) or max(1, (os.cpu_count() or 2) - 1)
 
     def one(job):
         y = render(job["path"], x, cache_dir, gain_db=job.get("gain_db", 0.0), input_tag=input_tag)

@@ -25,8 +25,13 @@ The setup script needs no container registry and no GitHub Actions.
    ```
    export GITHUB_TOKEN=github_pat_...
    curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh | bash
+     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
+     | bash -s -- --parallel 1 2 4
    ```
+
+   `--parallel 1 2 4` adds a capacity test after the normal runs. It starts 1, then 2, then 4
+   short trainings (2,000 steps) at the same moment on the one GPU, which shows how many users
+   one GPU can serve. Leave it off for a quicker run.
 
    The script:
    - downloads only `distill/` and the renderer source, and prints `.nam files: 0` to confirm
@@ -40,6 +45,18 @@ The setup script needs no container registry and no GitHub Actions.
    bench-2000      ...
    bench-12000     ...
    ```
+
+   With `--parallel`, a second table follows:
+
+   ```
+   at once      wall  each steps/s  runs/hour  vs first  cost/run
+   1             ...
+   2             ...
+   4             ...
+   ```
+
+   If "vs first" for 4 is close to 4×, one GPU can train 4 users' runs at once for almost the
+   same cost as one. Where it stops climbing is the limit for that GPU.
 
 4. **Stop the Pod** when the table is in. It bills until you stop it.
 
