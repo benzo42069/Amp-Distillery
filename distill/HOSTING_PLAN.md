@@ -8,32 +8,40 @@ paid through Lemon Squeezy under Abyssal Audio LLC; RunPod Serverless for GPUs; 
 logins, database and file storage; sign-in with Google, Apple or an emailed login link; dark-only
 UI in the Graphite Ice style with the chrome Cinzel wordmark.
 
+**Launch scope is kept small on purpose** (one developer): one API instance, one job per GPU
+worker, first-come-first-served queue, no shared render cache. Section 15 lists what comes later.
+
 ## 1. The pieces
 
 | Piece | What it does | Service |
 |---|---|---|
 | Website and app | Landing page, sign-up, the dashboard, the 3D monitor | Static files served by the API host (or a CDN) |
-| API server | Logins (checks Supabase tokens), uploads, credits, the run queue, Lemon Squeezy webhooks, progress relay | Python (FastAPI) in one small always-on container, e.g. Fly.io Machines or Render |
+| API server | Logins (checks Supabase tokens), uploads, credits, the run queue, Lemon Squeezy checkout and webhooks, progress relay, hands out signed file links to workers | Python (FastAPI), **one** small always-on container, e.g. Fly.io Machines or Render |
 | Database | Users, credit ledger, runs, uploads, payments | Supabase Postgres |
-| Logins | Google, Apple, email magic links, email verification | Supabase Auth |
-| File storage | Uploaded teachers and DIs, finished `.nam` files, reports, rendered-teacher cache | Supabase Storage (private buckets, signed links) |
-| GPU workers | One container image: PyTorch CUDA + Rust renderer + `distill`, run per job | RunPod Serverless |
+| Logins | Google, Apple, email login link or 6-digit code | Supabase Auth |
+| File storage | Uploaded teachers and DIs, finished `.nam` files, reports, previews | Supabase Storage (private buckets, signed links) |
+| GPU workers | One container image: PyTorch CUDA + Rust renderer + `distill` + RunPod handler, one job at a time | RunPod Serverless |
 | Payments | Credit-pack checkout (cards, PayPal, Apple Pay, Google Pay) | Lemon Squeezy |
-| Email | Login links, "your model is ready" | A transactional sender (Resend or Postmark) plugged into Supabase Auth as custom SMTP; Supabase's built-in mail is rate-limited and for testing only |
+| Email | Login links and codes, "your model is ready" | A transactional sender (Resend or Postmark) plugged into Supabase Auth as custom SMTP; Supabase's built-in mail is rate-limited and for testing only |
 | Domain and DNS | New domain, HTTPS | Registrar of choice, DNS on Cloudflare |
 
-The API server is the only thing that talks to RunPod, Lemon Squeezy and the database with
-admin rights. The browser only ever talks to the API server and to Supabase Auth.
+The API server is the only thing that holds the Supabase service key, the RunPod key and the
+Lemon Squeezy secrets. The browser talks only to the API server and Supabase Auth. **GPU workers
+hold no database or storage keys** (section 6).
 
 ## 2. Logins
 
 - **Methods:** Continue with Google, Continue with Apple, Email me a login link. No passwords.
+- **Email login sends a link and a 6-digit code.** Work mail scanners (e.g. Outlook Safe Links)
+  often open links before the person does and use them up; the code still works.
 - **Supabase Auth** handles all three and issues a session token (JWT). The API server verifies
-  that token on every request; it never stores passwords or provider secrets in our tables.
+  it on every request (with Supabase's published signing keys if the project uses them, see
+  section 14); it never stores passwords or provider secrets in our tables.
 - **Email must be verified** before the free credit grant is paid. Google and Apple count as
-  verified; magic-link users are verified by clicking the link.
+  verified; email users are verified by using the link or code.
 - **Sign in with Apple, setup:**
-  1. Apple Developer Program membership (paid yearly; use Abyssal Audio LLC's if it has one).
+  1. Apple Developer Program membership (paid yearly), enrolled as Abyssal Audio LLC. **An LLC
+     needs a D-U-N-S number first, which can take weeks**, so start this on day 0 (milestone M0b).
   2. In the developer console: a **Services ID** (this is the Supabase "Client ID"), with the
      website domain and the return URL `https://<project>.supabase.co/auth/v1/callback`
      (or our own auth domain if we put one in front).
@@ -42,13 +50,17 @@ admin rights. The browser only ever talks to the API server and to Supabase Auth
   4. **The client secret expires every 6 months.** If it lapses, Apple sign-in fails for
      everyone. Rotate it on a schedule (script plus calendar reminder, set the day we launch).
   5. **Hide My Email:** Apple users may give us a private relay address
-     (`…@privaterelay.appleid.com`). To deliver login links and receipts to those, register our
+     (`…@privaterelay.appleid.com`). To deliver login mail and receipts to those, register our
      sending domain and From address in Apple's "Sign in with Apple for Email Communication"
      settings, with SPF/DKIM set up for the sender.
   6. Use Apple's official button artwork and wording; their guidelines require it.
+  - If Apple enrolment is still pending at launch, launch with Google and email and switch the
+    Apple button on when it clears. Nothing else depends on it.
 - **Accounts with the same email** from different methods are linked by Supabase when the email
-  is verified on both, so a person doesn't end up with two balances. Relay addresses won't match
-  a Google email; that's expected and fine.
+  is verified on both, so a person doesn't end up with two balances (confirm the project setting,
+  section 14). Relay addresses won't match a Google email; that's expected and fine.
+- **Account deletion:** a "Delete my account" button removes uploads, outputs and the profile;
+  ledger and payment rows are kept with the user id anonymised (needed for accounting).
 
 ## 3. Database tables
 
@@ -56,69 +68,114 @@ All money-like numbers are integers (credits). Every table has `created_at`.
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `profiles` | `user_id` (= Supabase auth user), `display_name`, `tier` (`free` / `paid`), `free_grant_given` | One row per user, created on first login |
-| `credit_ledger` | `id`, `user_id`, `amount` (+/−), `kind` (`free_grant`, `purchase`, `hold`, `release`, `charge`, `refund`, `admin`), `run_id`, `payment_id`, `idempotency_key` (unique) | Append-only. **Balance = sum of `amount`.** Never update or delete rows |
-| `runs` | `id`, `user_id`, `name`, `status` (`queued`, `starting`, `training`, `exporting`, `done`, `failed`, `cancelled`), `priority`, `recipe` (JSON), `steps`, `teacher_count`, `credits_held`, `runpod_job_id`, `queued_at`, `started_at`, `finished_at`, `error`, `best_esr`, `output_path` | Also the queue (section 5) |
-| `uploads` | `id`, `user_id`, `kind` (`teacher`, `di`), `sha256`, `size`, `storage_path`, `validated`, `delete_after` | Teachers are deleted after their run; DIs too |
-| `payments` | `id`, `provider` (`lemonsqueezy`), `provider_event_id` (unique), `order_id`, `user_id`, `product`, `credits`, `status`, `raw` (JSON) | Every webhook event stored once |
-| `render_cache` | `key` (hash of model + input + width + gain), `storage_path`, `bytes`, `last_used_at`, `hits` | Shared across users; holds rendered audio only, never the uploaded `.nam` |
+| `profiles` | `user_id` (= Supabase auth user), `display_name`, `free_grant_given`, `storage_bytes` | One row per user, created on first login. **Locked for every balance change** (section 4) |
+| `credit_ledger` | `id`, `user_id`, `amount` (+/−), `kind` (`free_grant`, `purchase`, `hold`, `release`, `charge`, `refund`, `admin`), `run_id`, `payment_id`, `idempotency_key` (unique, required), `note` | Append-only. **Balance = sum of `amount`.** Never update or delete rows |
+| `runs` | `id`, `user_id`, `name`, `status`, `recipe` (JSON, validated), `steps`, `teacher_count`, `credits_held`, `steps_done`, `runpod_job_id`, `job_token_hash`, `stop_requested`, `queued_at`, `started_at`, `last_progress_at`, `finished_at`, `error`, `best_esr`, `output_path` | Also the queue (section 5) |
+| `run_snapshots` | `run_id`, `seq`, `data` (JSON) | Monitor data: the target plus a rolling last 80 snapshots per run. Deleted when the run ends |
+| `uploads` | `id`, `user_id`, `kind` (`teacher`, `di`), `name`, `sha256`, `size`, `storage_path`, `validated`, `duration_s` (DIs) | The user's library; kept until they delete it (section 7) |
+| `payments` | `id`, `provider` (`lemonsqueezy`), `event_key` (unique), `order_id`, `user_id`, `product`, `credits`, `status`, `raw` (JSON) | Every webhook event stored once |
 
-**Access rules (Postgres row-level security):** a signed-in user can read their own `profiles`,
-`credit_ledger`, `runs` and `uploads` rows and nothing else. All writes go through the API
-server using the service key. `payments` and `render_cache` are never readable from the browser.
+**Access rules (row-level security):** Supabase publishes every table in the `public` schema
+through its automatic REST API, reachable with the public anon key. So **RLS is turned on for
+every table**. A signed-in user gets read-only policies on their own `profiles`,
+`credit_ledger`, `runs`, `run_snapshots` and `uploads` rows. `payments` has RLS on and **no
+policies** (nothing can read it from the browser). All writes go through the API server with the
+service key. Tested with the anon key, a signed-in user and a second account before launch.
 
 ## 4. Credits
 
 - **Price list (draft):** 1 credit per training step; 1,000 credits per teacher; Standard, Lite
   and Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
-- **Submitting a run** (one database transaction, with the user's rows locked so two tabs can't
-  overspend): check the balance covers `steps + 1000 × teachers`, write a `hold` for that amount
-  (negative), create the `runs` row.
-- **When it finishes:** write `release` (+hold) and `charge` (−actual). Actual = steps really
-  trained + teachers. So stopping early refunds unused steps.
-- **When it fails or is cancelled before training starts:** `release` the full hold, no charge.
-  A failure caused by a bad upload still refunds (we validated it, so it's on us).
-- **Purchases:** a verified Lemon Squeezy webhook writes one `purchase` row, keyed by the event
-  id, so a replayed webhook can't add credits twice.
-- **Admin adjustments** (goodwill, fixing mistakes) are `admin` rows with a note; nothing is ever
-  edited in place.
+- **The locking rule:** every change to a user's balance starts with
+  `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
+  one user's balance changes, so two tabs can't both pass the balance check.
+- **Every ledger row has a fixed idempotency key**, so retries and races can't double-count:
+  `grant:{user}`, `purchase:{event_key}`, `run:{id}:hold`, `run:{id}:release`, `run:{id}:charge`,
+  `refund:{event_key}`. A duplicate insert fails on the unique key and is treated as "already done".
+- **Status changes are conditional:** `UPDATE runs SET status = 'done' … WHERE id = $1 AND status
+  IN ('training', 'exporting') RETURNING id`. Ledger rows are written only if that update
+  returned a row, in the same transaction. So a late "done" from a worker after the watchdog
+  already failed the run changes nothing, and vice versa.
+- **Submitting a run:** lock the profile, check balance ≥ `steps + 1000 × teachers`, write the
+  `hold` (negative), create the `runs` row as `queued`. One transaction.
+- **Finishing:** write `release` (+hold) and `charge` (−actual), actual = steps really trained +
+  1,000 × teachers. Stopping early refunds unused steps.
+
+### Run states and what they cost
+
+| From → to | Caused by | Credits |
+|---|---|---|
+| `queued` → `cancelled` | User cancels | Full release |
+| `queued` → `starting` | Dispatcher picks it | Nothing yet |
+| `starting` → `queued` | Stuck in `starting` with no RunPod job id for 2 minutes (API crashed mid-dispatch) | Nothing; resubmitted |
+| `starting` → `failed` | RunPod rejects it, or stuck in `starting` for 15 minutes | Full release |
+| `starting`/`training` → `training` | Worker reports progress | Nothing |
+| `training` → `done` | Finished, or stopped by the user and best model exported | Release + charge for steps done |
+| `training` → `failed` | Crash, bad upload found late, worker lost or preempted, watchdog timeout | **Full release** (we validated it, so it's on us) |
+| `exporting` → `failed` | Export check in `_verify` fails after training | **Full release**, logged for us to fix |
+
+Any run that ends `failed` emails the user with a plain reason. Automatic retry on a lost worker
+is a later addition; at launch the user just resubmits for free.
+
+- **Purchases:** a verified webhook writes one `purchase` row (key `purchase:{event_key}`).
+- **Admin adjustments** (goodwill, fixing mistakes) are `admin` rows with a note; nothing is
+  ever edited in place.
 
 ## 5. The run queue
 
-- **The `runs` table is the queue.** `status = queued` rows are waiting. Order: `priority`
-  (paid users first), then `queued_at`.
+- **The `runs` table is the queue.** `status = queued` rows are waiting, first come first served
+  by `queued_at`.
 - **Per-user limits:** 1 running and 2 queued. A third submit is refused with a clear message.
-- **Global limit:** at most *workers × jobs per GPU* runs in flight, where jobs per GPU comes from
-  the `--parallel` benchmark *(benchmark)*. Free-credit runs may use at most a set share of that
-  (start: 4 of 10 workers).
-- **Dispatcher:** a loop in the API server (every few seconds, guarded by a database lock so two
-  API instances can't double-dispatch) takes the next eligible queued run, marks it `starting`,
-  and submits it to the RunPod endpoint with a one-time job token. RunPod's own queue is a safety
-  net, not the source of truth.
-- **Queue position and wait estimate** for the waiting screen: position among eligible queued
-  runs, and `position × average run time ÷ runs in flight`.
-- **Cancel:** a queued run is cancelled in the database and refunded at once; a running one is
-  told to stop and keeps its best model (same as today's "Stop and keep best").
-- **Watchdog:** a run with no progress for N minutes, or past a hard time limit, is cancelled on
-  RunPod, marked `failed` and refunded. Prevents a stuck GPU from billing forever.
+- **Global limit:** at most *max workers* runs in flight (one job per worker at launch).
+- **Dispatcher:** a loop in the single API instance, every few seconds. It picks the next run with
+  `SELECT … WHERE status = 'queued' … ORDER BY queued_at FOR UPDATE SKIP LOCKED LIMIT 1`, marks it
+  `starting`, makes a one-time job token (stores only its hash), and submits to RunPod with the
+  run id and token, and nothing else. RunPod's own queue is a safety net, not the source of truth.
+- **Queue position and wait estimate** for the waiting screen: position among queued runs, and
+  `position × average run time ÷ runs in flight`.
+- **Cancel:**
+  - queued: cancelled in the database and released at once;
+  - running: the API sets `stop_requested`; the worker sees it in the reply to its next progress
+    post and creates the `STOP` file `train.py` already watches (checked every 25 steps). The run
+    ends normally and keeps its best model, same as "Stop and keep best" today. **Never cancel the
+    RunPod job to stop a run**: that kills it and loses the best model. RunPod cancel is only for
+    the watchdog.
+- **Watchdog:** a run with no progress post for 10 minutes, or past its hard time limit, is
+  cancelled on RunPod, marked `failed` (conditional update) and released.
+- **Time limits line up:** steps are capped at 100–60,000 *(benchmark: adjust)*; the hard time
+  limit per run is set from steps × measured seconds per step plus render time, with headroom;
+  the RunPod endpoint execution timeout is set a little above the largest hard limit.
 
 ## 6. GPU worker
 
-- **Image:** the existing `Dockerfile` (PyTorch CUDA 12.8 + prebuilt renderer, no teacher models),
-  plus a RunPod handler entry point. RunPod builds it straight from this repo's Dockerfile (its
-  GitHub integration), so GitHub Actions isn't needed.
-- **One job:** download the teachers (and DI, if any) by signed URLs → look up each teacher in
-  `render_cache`, render only misses and upload them → train → export and verify the `.nam`
-  against the renderer (as today) → upload `.nam`, `report.json`, preview WAVs → report done.
-- **Progress:** the worker posts throttled progress and monitor snapshots to the API with its job
-  token (about every 50 steps, as today); the API stores the latest and the browser polls the API
-  exactly as the dashboard polls today. Snapshot history is kept compressed in storage for 30 days.
-- **Several jobs per GPU:** RunPod's handler can run more than one job per worker (its
-  concurrency setting). Set it from the benchmark *(benchmark)*, with CPU threads split per job as
-  `bench --parallel` does (`OMP_NUM_THREADS`, `DISTILL_RENDER_WORKERS`).
-- **Untrusted input:** every uploaded `.nam` is parsed and checked in the API before a run is
-  accepted (size cap, JSON shape, supported architecture, sample rate), and the renderer runs
-  with a time and memory limit in the worker.
+- **Image:** the existing `Dockerfile` (PyTorch CUDA 12.8 + prebuilt renderer, no teacher
+  models), plus `pip install runpod` and a handler entry point as the default command (the
+  benchmark becomes a separate command). RunPod builds it from this repo's Dockerfile via its
+  GitHub integration, so GitHub Actions isn't needed (check the build size limit, section 14).
+- **Credentials:** the worker gets only `run_id` and the one-time job token. On start it calls
+  `POST /worker/start` with them and gets back the validated recipe and **fresh** signed download
+  links (teachers, DI) and upload links (outputs). Links are made at that moment, so they can't
+  expire while the job waits in RunPod's queue. The token works only for that run and only until
+  it ends. The worker never holds the Supabase key.
+- **One job:** call start → download into a scratch folder → build the recipe from **local paths
+  only** → render teachers (cached on the worker's local disk by file hash, so a warm worker skips
+  repeats) → train → export and verify the `.nam` against the renderer (as today) → upload `.nam`,
+  `report.json`, preview WAVs and `student.pt` → `POST /worker/done`.
+- **Progress relay:** a thread in the handler watches the run folder. `train.py` writes
+  `progress.json` every 25 steps; the thread posts it (at most every few seconds) plus any new
+  monitor snapshots. The API stores `snapshot-target.json` once and keeps a rolling 80 snapshots
+  per run (the monitor's `MAX_SNAPSHOTS`), about 2 MB, so the browser polls the API exactly as the
+  dashboard polls today. The reply carries `stop_requested`.
+- **One job per worker at launch.** Several per GPU needs a subprocess per job (thread settings
+  and torch seeds are per process, as `bench --parallel` does) and an async handler. Add it after
+  launch if the benchmark shows a clear gain *(benchmark)*.
+- **Validation:** one shared validator used by the API on submit and by the worker on start:
+  labels, weights, bands, steps range, student choice (moved out of
+  `dashboard.start_training`); every path must be an upload id belonging to that user, never a
+  file path, and `LIBRARY`/`REPO` fallbacks are disabled in worker mode. Uploaded `.nam` files are
+  parsed and checked in the API (size cap 5 MB, JSON shape, supported architecture, sample rate).
+  **Custom DIs are capped** at 48 kHz mono, 4 minutes and 50 MB, since DI length drives render and
+  evaluation cost. The renderer runs with a time and memory limit.
 - **GPU types:** tick several 16–24 GB types (A4000, RTX 4000 Ada, L4) so RunPod can find
   capacity. Changing GPU type is an endpoint setting, not a code change.
 
@@ -126,35 +183,59 @@ server using the service key. `payments` and `render_cache` are never readable f
 
 | Bucket | Contents | Kept |
 |---|---|---|
-| `uploads` (private) | Teacher `.nam` files, custom DIs | Deleted when the run ends |
-| `outputs` (private) | Finished `.nam`, report, preview WAVs, snapshot history | 30 days, then deleted |
-| `render-cache` (private) | Rendered teacher audio, by hash | Least-recently-used first when over a size budget |
+| `uploads` (private) | The user's teacher `.nam` files and custom DIs | **Until the user deletes them** or deletes their account. Cap per user: 200 MB (about 40 teachers plus a few DIs) |
+| `outputs` (private) | Finished `.nam`, `report.json`, preview WAVs, `student.pt` | 30 days, then deleted (users are told to download) |
 
-Downloads use short-lived signed links. Expected volume: a few MB per run, so 1,000 runs a month
-is single-digit GB.
+The library persists because people reuse the same captures across many blends; making them
+re-upload every time would be annoying. The welcome screen and Terms say so ("kept until you
+delete them"), replacing the earlier "deleted after your run" wording.
+
+**Sizes, measured from the code:**
+
+- A teacher `.nam` is up to ~5 MB; most are well under 1 MB.
+- A rendered teacher (190 s × 48 kHz × 4 bytes) is about 36 MB, so 8 teachers is ~290 MB. These
+  stay on the worker's disk only, never in Supabase.
+- A mix run's outputs: three ~2.9 MB WAVs plus the `.nam` and report, about 9–10 MB, plus
+  `student.pt`.
+- A morph run writes 2 WAVs per teacher, up to ~50 MB.
+- So 1,000 runs a month is roughly **10–50 GB** in `outputs` at the 30-day mark, plus downloads.
+  Supabase Pro includes 100 GB storage and 250 GB egress; past that it's pay-as-you-go. Fine for
+  launch; trim previews (shorter or compressed) if it grows.
+
+Downloads use short-lived signed links.
 
 ## 8. Payments
 
-- **Lemon Squeezy products:** one per credit pack. Checkout opens with the user's id in
-  `checkout_data[custom]`, which comes back in the webhook.
-- **Webhook** (`order_created`, `order_refunded`): verify the `X-Signature` HMAC with the
-  signing secret, store the event in `payments` (unique event id), then write the ledger row.
-  A refund writes a negative `admin` row (the balance can go negative; a negative balance blocks
-  new runs).
+- **Lemon Squeezy products:** one per credit pack.
+- **Checkout is created by the API**, not by a URL built in the browser: `POST /checkout` calls
+  Lemon Squeezy's create-checkout API with the signed-in user's id in custom data and their email
+  pre-filled, and returns the checkout URL. So nobody can edit the user id.
+- **Webhook** (`order_created`, `order_refunded`): verify the `X-Signature` HMAC with the signing
+  secret; store the event in `payments` under a unique `event_key`; then
+  - `order_created`: only if the order status is `paid`, write the `purchase` row;
+  - `order_refunded`: work out the refunded share of the order, and write a negative `refund` row
+    for that share of its credits (handles partial refunds). The balance can go negative; a
+    negative balance blocks new runs.
+- **`event_key`:** Lemon Squeezy's event id if the payload has one, otherwise
+  `{event_name}:{order_id}` (plus the refund amount for refunds). Check which, section 14.
 - **Apple Pay and Google Pay** come with Lemon Squeezy's checkout (Apple Pay in Safari, Google Pay
-  in Chrome; cards and PayPal everywhere). Nothing extra to build.
-- **Provider adapter:** all Lemon Squeezy code sits behind one small module, because Lemon Squeezy
-  is moving sellers to Stripe Managed Payments. Switching later means one new adapter.
+  in Chrome; cards and PayPal everywhere). Nothing extra to build; confirm in a test checkout.
+- **Provider adapter:** all Lemon Squeezy code sits behind one small module, because Lemon
+  Squeezy is moving sellers to Stripe Managed Payments. Switching later means one new adapter.
 - **Not now:** subscriptions (later: monthly credit refills and queue priority, same ledger), and
   any iOS app (Apple would require in-app purchase for credits there).
 
 ## 9. Frontend changes
 
 - **New:** landing page, sign-up, first-login welcome (mockups done), queue and waiting screens
-  (mockups done), credits pill and buy-credits page.
-- **Changed:** the dashboard library becomes "your uploads" (drag and drop), the train button
-  shows the credit cost before submitting, run lists come from the API, every API call sends the
-  session token.
+  (mockups done), credits pill and buy-credits page, account page with delete.
+- **Changed:** the dashboard library becomes "your uploads" (drag and drop, delete, storage used
+  of 200 MB), the train button shows the credit cost before submitting, run lists come from the
+  API, every API call sends the session token.
+- **Exporting more blends from a finished morph run:** the dashboard's export needs `student.pt`
+  and the renderer. In the hosted app it runs as a short job on the same RunPod endpoint (it's
+  quick), using the `student.pt` kept in `outputs`, and costs a small flat amount of credits
+  *(benchmark)*.
 - **Unchanged:** the blend builder, run detail, A/B players and the 3D monitor (its polling is
   already throttled and works the same against the API).
 - The local single-user dashboard keeps working for development (`python -m distill dashboard`).
@@ -163,18 +244,18 @@ is single-digit GB.
 
 - One free grant per verified account; normalise Gmail-style addresses (dots, `+tags`) when
   checking for repeats. Add a bot check (Cloudflare Turnstile) on sign-up if farming starts.
-- Rate limits on sign-up, uploads and submits per account and per IP.
+- Rate limits on sign-up, login emails, uploads and submits per account and per IP.
 - Terms of Service: users must own or have rights to what they upload; we may remove content and
   close accounts. Privacy policy covering emails, uploads and retention. Refund policy for credits.
-- Secrets (Supabase service key, RunPod key, Lemon Squeezy signing secret, Apple key) live only in
-  the API host's secret store, never in the repo or the browser.
+- Secrets (Supabase service key, RunPod key, Lemon Squeezy API key and signing secret, Apple key)
+  live only in the API host's secret store, never in the repo, the browser or the GPU workers.
 
 ## 11. Running costs and controls
 
 | Item | Cost |
 |---|---|
 | GPU time | Pay per second while training only; about *(benchmark)* per Normal run |
-| Supabase | Free tier to build; Pro plan at launch (daily backups) |
+| Supabase | Free tier to build (pauses when idle); Pro plan at launch (daily backups, 100 GB storage) |
 | API host | A small container, a few dollars to ~$20 a month |
 | Email sender | Free tier at first |
 | Apple Developer Program | Yearly fee |
@@ -187,28 +268,58 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 
 | Milestone | Delivers | Done when |
 |---|---|---|
-| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing and jobs-per-GPU set |
-| **M1 Worker** | RunPod Serverless endpoint running a job from a JSON request, uploading results | A test job submitted by script returns a valid `.nam` |
-| **M2 Accounts** | Supabase project, tables and access rules, API skeleton, Google + Apple + email login, free grant | A new user signs in all three ways and sees 34,000 credits |
-| **M3 Runs** | Uploads with validation, submit with hold, queue and dispatcher, progress relay, waiting screens, downloads, refunds | Two test users queue runs; positions, cancel and refund all work |
-| **M4 Payments** | Lemon Squeezy products, checkout, webhook, ledger entries, buy-credits page | A test purchase adds credits exactly once, a refund removes them |
-| **M5 Launch prep** | Landing page, Terms/Privacy, rate limits, monitoring, Apple secret rotation reminder, domain and email setup | Launch checklist below all ticked |
+| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set |
+| **M0b Paperwork (start day 0, runs alongside)** | Buy the domain; point DNS at Cloudflare; apply for the D-U-N-S number and Apple Developer enrolment; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
+| **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model |
+| **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + email (link and code) login, free grant; Apple when enrolment clears | A new user signs in and sees 34,000 credits; anon key can read nothing |
+| **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table |
+| **M4 Payments** | Products, API-created checkout, webhook, ledger rows, buy-credits page | A test purchase adds credits exactly once (replayed webhook does nothing); full and partial refunds remove the right amount |
+| **M5 Launch prep** | Landing page, Terms/Privacy, rate limits, monitoring, account deletion, Apple secret rotation reminder | Launch checklist below all ticked |
 
 ## 13. Launch checklist
 
 - [ ] RunPod endpoint: max workers set (e.g. 10, with balance to match); several GPU types ticked;
-      endpoint used in the last 3 days (RunPod lowers idle endpoints' worker limit)
+      execution timeout above the longest run's hard limit
 - [ ] Spend alert on RunPod; error alerts on API and worker
-- [ ] Supabase on Pro with backups; access rules tested with a second account
+- [ ] Supabase on Pro with backups; **a backup restored once** to a scratch project to prove it works
+- [ ] RLS tested with the anon key, a signed-in user and a second account
 - [ ] Apple: Services ID, key, secret expiry date in the calendar, relay email domain registered
-- [ ] Email sender domain verified (SPF/DKIM); login link reaches Gmail, iCloud and Outlook inboxes
-- [ ] Lemon Squeezy: live mode, webhook secret set, test purchase and refund done
+      (or the Apple button hidden until it is)
+- [ ] Email sender domain verified (SPF/DKIM); login link and code reach Gmail, iCloud and Outlook
+- [ ] Lemon Squeezy: live mode, webhook secret set, test purchase, replay and refund done
 - [ ] Terms, Privacy and refund policy published and linked from sign-up
+- [ ] Account deletion works end to end
 - [ ] A full run from sign-up to download on a phone and a desktop
 
-## 14. Open questions
+## 14. Check before building
+
+Claims the plan depends on that should be confirmed against current docs:
+
+- **Lemon Squeezy:** whether webhooks carry a unique event id (else use `{event_name}:{order_id}`);
+  the Stripe Managed Payments migration timeline; Apple Pay and Google Pay in checkout; partial
+  refund fields in the `order_refunded` payload.
+- **RunPod:** default execution timeout and job TTL; how max workers relates to account balance;
+  whether idle endpoints still get their worker limit lowered; GitHub build limits for an image of
+  about 8 GB.
+- **Supabase:** whether new projects sign JWTs with asymmetric keys (verify with the published
+  key set); the dispatcher uses row locks (`FOR UPDATE SKIP LOCKED`), which work through the
+  transaction pooler on port 6543, whereas advisory locks would not; the direct connection is
+  IPv6-only, so the API host must use the pooler unless it has IPv6; automatic identity linking
+  for verified emails; the free tier's idle pause and 50 MB file limit (DIs fit under it).
+
+## 15. Later, not at launch
+
+- Several jobs per GPU (subprocess per job, async handler), if the benchmark shows a gain.
+- Queue priority for paid users or subscribers; a cap on the share of workers free credits can use.
+- More than one API instance (the `SKIP LOCKED` dispatcher already allows it).
+- A shared render cache across workers, only if local-disk hits prove too rare.
+- Automatic retry of runs lost to a preempted worker.
+- Subscriptions; monthly credit refills.
+
+## 16. Open questions
 
 - Pricing after the benchmark: is $5 / 50,000 right, and what's the bigger pack?
-- Does Abyssal Audio LLC already have an Apple Developer account?
+- Does Abyssal Audio LLC already have a D-U-N-S number or an Apple Developer account?
+- Is a 200 MB library cap per user right?
 - Which domain?
 - Has Lemon Squeezy sent a Stripe Managed Payments migration notice?
