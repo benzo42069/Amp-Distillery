@@ -6,8 +6,10 @@
 #
 #   export GITHUB_TOKEN=github_pat_...      # read-only token for this repo
 #   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-#     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh | bash
+#     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
+#     | bash -s -- --parallel 1 2 4
 #
+# Anything after "bash -s --" is passed to the benchmark (here: also test 1, 2 and 4 runs at once).
 # It downloads only distill/ and the renderer source (a sparse, blob-filtered clone), so
 # none of the repo's amp packs or .nam files reach the Pod.
 set -euo pipefail

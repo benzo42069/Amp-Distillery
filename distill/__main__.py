@@ -83,6 +83,9 @@ def main(argv=None):
     s.add_argument("--student", default="standard", choices=["standard", "lite", "feather", "nano"])
     s.add_argument("--device", default="auto")
     s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--parallel", type=int, nargs="+", metavar="N",
+                   help="also run N trainings at once, for each N given (e.g. --parallel 1 2 4)")
+    s.add_argument("--parallel-steps", type=int, default=2000, help="steps per parallel run (default 2000)")
     s.add_argument("--price", type=float, default=0.58, help="GPU $/hour for the cost column")
     s.add_argument("--out", help="output folder (default ./bench-output)")
     s.set_defaults(fn=lambda a: __import__("distill.bench", fromlist=["main"]).main(a))

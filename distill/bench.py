@@ -3,6 +3,7 @@
     python -m distill bench                      synthetic teachers, Quick + Normal runs
     python -m distill bench --teacher a.nam --teacher b.nam
     python -m distill bench --steps 2000 --device cpu
+    python -m distill bench --parallel 1 2 4      also run 1, 2 and 4 trainings at once
 
 Without --teacher it makes its own teachers: Standard students with random weights,
 exported as .nam files. They are not amps, but rendering and training cost the same, so
@@ -13,11 +14,19 @@ Results print as a table and are saved to bench-result.json in the output folder
 the same command, with the same teachers, on another machine (for example the Mac) and
 compare: the steps/s tell you speed; best val ESR should agree closely (not exactly,
 since GPUs and CPUs round differently).
+
+--parallel N [N ...] answers "how many users can one GPU serve?": it starts N trainings at
+the same moment, each its own process with its own render cache (like N separate users),
+and reports runs per hour and cost per run for each N. If 4 at once finish in barely more
+time than 1, one GPU can serve about 4 users at a time.
 """
 from __future__ import annotations
 
 import json
+import os
 import platform
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -90,6 +99,55 @@ def run_one(name: str, teachers: list[Path], steps: int, student: str, device: s
                 best_val_esr=report["best_mean_val_esr"])
 
 
+def run_parallel(n: int, teachers: list[Path], steps: int, student: str, device: str,
+                 out: Path, seed: int, price: float) -> dict:
+    """Start n identical trainings at once, as separate processes, and time them."""
+    base = out / f"parallel-{n}"
+    recipes, runs = base / "recipes", base / "runs"
+    recipes.mkdir(parents=True, exist_ok=True)
+    jobs = []
+    for i in range(n):
+        name = f"p{n}-{i + 1}"
+        cache = Path(tempfile.mkdtemp(prefix="render-cache-", dir=base))
+        recipe = dict(name=name, mode="mix", student=student, steps=steps, device=device, seed=seed + i,
+                      cache_dir=str(cache),
+                      teachers=[dict(path=str(p.resolve()), weight=1.0, label=p.stem) for p in teachers])
+        rp = recipes / f"{name}.json"
+        rp.write_text(json.dumps(recipe, indent=2))
+        jobs.append(dict(name=name, recipe=rp, run_dir=runs / name, marks={}))
+    done = threading.Event()
+    watchers = [threading.Thread(target=_watch, args=(j["run_dir"], j["marks"], done), daemon=True) for j in jobs]
+    for w in watchers:
+        w.start()
+    # Give each run an equal share of the CPU cores (rendering and data loading run there),
+    # as separate worker containers on one machine would get. Without this the runs fight
+    # over every core and all of them slow down.
+    share = str(max(1, (os.cpu_count() or 1) // n))
+    env = dict(os.environ, OMP_NUM_THREADS=share, MKL_NUM_THREADS=share, DISTILL_RENDER_WORKERS=share)
+    t0 = time.time()
+    for j in jobs:
+        log = open(base / f"{j['name']}.log", "w")
+        j["proc"] = subprocess.Popen([sys.executable, "-m", "distill", "train", str(j["recipe"]), "--out", str(runs)],
+                                     stdout=log, stderr=subprocess.STDOUT, cwd=str(T.REPO), env=env)
+    for j in jobs:
+        j["proc"].wait()
+        j["end"] = time.time()
+    done.set()
+    for w in watchers:
+        w.join()
+    failed = [j["name"] for j in jobs if j["proc"].returncode != 0]
+    if failed:
+        raise RuntimeError(f"parallel run(s) failed: {', '.join(failed)}; see the .log files in {base}")
+    wall = max(j["end"] for j in jobs) - t0
+    train_s = [j["marks"].get("exporting", j["end"]) - j["marks"].get("training", t0) for j in jobs]
+    return dict(parallel=n, steps=steps, wall_s=round(wall, 1),
+                mean_train_s=round(sum(train_s) / n, 1),
+                steps_per_s_each=round(steps / (sum(train_s) / n), 1),
+                steps_per_s_total=round(n * steps / max(train_s), 1),
+                runs_per_hour=round(n / wall * 3600, 1),
+                cost_per_run_usd=round(wall / 3600 * price / n, 4))
+
+
 def main(a) -> None:
     out = Path(a.out or "bench-output").resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -109,12 +167,25 @@ def main(a) -> None:
     for r in results:
         r["gpu_cost_usd"] = round(r["total_s"] / 3600 * a.price, 4)
 
+    parallel = []
+    for n in a.parallel or []:
+        print(f"\nParallel: {n} training(s) of {a.parallel_steps} steps at once...", flush=True)
+        parallel.append(run_parallel(n, teachers, a.parallel_steps, a.student, device, out, a.seed, a.price))
+
     summary = dict(machine=platform.node(), platform=platform.platform(), torch=torch.__version__,
-                   device=device, gpu=gpu, price_per_hour=a.price, results=results)
+                   device=device, gpu=gpu, cpus=os.cpu_count(), price_per_hour=a.price,
+                   results=results, parallel=parallel)
     (out / "bench-result.json").write_text(json.dumps(summary, indent=2))
 
     print(f"\n{'run':<12}{'steps/s':>9}{'render':>9}{'train':>9}{'total':>9}{'cost':>9}  best val ESR")
     for r in results:
         print(f"{r['name']:<12}{r['steps_per_s']:>9}{r['render_and_load_s']:>8.0f}s{r['train_s']:>8.0f}s"
               f"{r['total_s']:>8.0f}s{'$' + format(r['gpu_cost_usd'], '.3f'):>9}  {r['best_val_esr']:.5f}")
+    if parallel:
+        one = parallel[0]["runs_per_hour"]
+        print(f"\n{'at once':<9}{'wall':>8}{'each steps/s':>14}{'runs/hour':>11}{'vs first':>10}{'cost/run':>10}")
+        for p in parallel:
+            print(f"{p['parallel']:<9}{p['wall_s']:>7.0f}s{p['steps_per_s_each']:>14}{p['runs_per_hour']:>11}"
+                  f"{p['runs_per_hour'] / one:>9.1f}x{'$' + format(p['cost_per_run_usd'], '.3f'):>10}")
+        print(f"(each parallel run is {a.parallel_steps} steps; 'vs first' compares runs/hour with the first row)")
     print(f"\nCost assumes ${a.price}/hr for the whole run. Saved {out / 'bench-result.json'}")
