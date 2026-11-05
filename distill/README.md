@@ -1,6 +1,8 @@
-# distill — blend several NAM models into one
+# The Amp Distillery
 
-Pick some of the `.nam` models in this repo, give each a weight, and train **one new
+Blend several NAM models into one. `distill` is the engine and command-line name.
+
+Pick some of your `.nam` models, give each a weight, and train **one new
 student model** that produces the blended tone. The output is an ordinary `.nam` file
 that loads in the normal NAM plugin.
 
