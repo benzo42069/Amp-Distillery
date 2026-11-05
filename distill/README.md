@@ -54,7 +54,7 @@ floating across the top:
   amps can trade a little share early in training. Amps marked ≈ sound like a mix of the
   others on this excerpt, so their shares can't be told apart and are approximate.)
 - **Neurons view** (Mix runs; the default, switch with *Neurons / Waveform*): the student's
-  neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather) form two
+  neurons (one per channel of each layer: 240 for Standard, 162 Lite, 108 Feather, 54 Nano) form two
   slowly spinning shells, one per block of layers, with the teachers orbiting outside. All of
   them are on screen from the first step, because the network's size is fixed; what changes is
   what they have learned. Snapshots come every 50 steps, and more often in the first 50, where
@@ -137,7 +137,7 @@ python -m distill dashboard        # same as the double-click launcher
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `mix` | `mix` or `morph` (above). |
-| `student` | `standard` | `standard` (13.8k weights), `lite` or `feather`: the NAM trainer's size presets. |
+| `student` | `standard` | `standard` (13.8k weights), `lite`, `feather` or `nano`: the NAM trainer's size presets. |
 | `steps` | 12000 | Training steps. ESR in the log should keep falling; raise it if it still is. |
 | `batch`, `segment`, `lr`, `lr_final` | 16, 8192, 0.004, 5e-5 | Optimizer settings. |
 | `normalize_loudness` | true | Level-match teachers before mixing, so weights mean tone proportions, not loudness. |

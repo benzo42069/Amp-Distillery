@@ -80,7 +80,7 @@ def main(argv=None):
     s.add_argument("--teacher", action="append", help="a teacher .nam (repeat); default: synthetic")
     s.add_argument("--teachers", type=int, default=2, help="how many synthetic teachers (default 2)")
     s.add_argument("--steps", type=int, action="append", help="run length (repeat); default 2000 and 12000")
-    s.add_argument("--student", default="standard", choices=["standard", "lite", "feather"])
+    s.add_argument("--student", default="standard", choices=["standard", "lite", "feather", "nano"])
     s.add_argument("--device", default="auto")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--price", type=float, default=0.58, help="GPU $/hour for the cost column")
