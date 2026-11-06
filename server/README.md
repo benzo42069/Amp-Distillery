@@ -11,6 +11,7 @@ website and the API, and it is the only piece that holds the service keys.
 | `runs.py` | The run queue: submit with a credit hold, dispatcher, watchdog, the worker protocol, charges |
 | `routes_runs.py` | Uploads, the dashboard API, `/worker/*`, local file links, `/app` and `/monitor` |
 | `storage.py` | Supabase Storage (private buckets, signed links), or files on disk for development |
+| `payments.py`, `routes_pay.py` | Credit packs, Lemon Squeezy checkout, the payment webhook, purchases and refunds in the ledger |
 | `gpu.py` | RunPod job submit/cancel, or the real worker in a thread for development |
 | `db.py` | Postgres pool, set up to work through Supabase's transaction pooler |
 | `web/` | Landing page and sign-in. `/app` is the dashboard from `distill/static` plus `web/hosted-boot.js` |
@@ -88,3 +89,31 @@ it accepts tokens signed with a dev-only secret, for testing the API by hand.
 The free grant checks `auth.users.email_confirmed_at` directly in the database, so it is paid
 only to verified emails. It also records a hash of the normalised email in `free_grants`, so
 Gmail dot and `+tag` variants, and accounts deleted and created again, can't claim it twice.
+
+## Set up Lemon Squeezy (M4)
+
+1. **Products.** One product per credit pack, each with one variant (for the first pack: "50,000
+   credits", $5). Note each variant's id.
+2. **API key** (Settings → API): set `LEMONSQUEEZY_API_KEY`, and `LEMONSQUEEZY_STORE_ID` from
+   Settings → Stores.
+3. **Webhook** (Settings → Webhooks): URL `https://ampdistillery.com/webhooks/lemonsqueezy`,
+   events `order_created` and `order_refunded`, and a long random signing secret. Set the same
+   secret as `LEMONSQUEEZY_SIGNING_SECRET`.
+4. **Packs:** `CREDIT_PACKS=starter:<variant id>:50000:$5` (more packs comma separated). A pack
+   with no variant id shows as "not on sale".
+5. **Test first:** turn on test mode in Lemon Squeezy, set `LEMONSQUEEZY_TEST_MODE=1`, buy a pack
+   with a test card, check the credits arrive once, then refund it (fully and partly) and check
+   they go back. Then remove `LEMONSQUEEZY_TEST_MODE`: in production, test-mode orders are
+   recorded but add nothing.
+
+Lemon Squeezy webhooks have no unique event id, so events are stored once under
+`{event}:{order}` (refunds add the status and the cumulative refunded amount). A refund takes back
+the refunded share of what the order bought, minus what earlier refunds already took. The balance
+can go negative after a refund, which blocks new runs until it is topped up.
+
+| Variable | What |
+|---|---|
+| `LEMONSQUEEZY_API_KEY`, `LEMONSQUEEZY_SIGNING_SECRET` | Secret |
+| `LEMONSQUEEZY_STORE_ID` | The store's id |
+| `CREDIT_PACKS` | `key:variant_id:credits:price label`, comma separated |
+| `LEMONSQUEEZY_TEST_MODE` | `1` only while testing |

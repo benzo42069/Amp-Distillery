@@ -42,7 +42,9 @@ class Settings:
     lemonsqueezy_signing_secret: str = field(default_factory=lambda: _env("LEMONSQUEEZY_SIGNING_SECRET"))
     # Packs as "key:variant_id:credits:price_label", comma separated.
     packs: str = field(default_factory=lambda: _env("CREDIT_PACKS", "starter::50000:$5"))
-    lemonsqueezy_test_mode: bool = field(default_factory=lambda: _env("LEMONSQUEEZY_TEST_MODE", "1") == "1")
+    # 1 while testing: checkouts are made in test mode and test-mode orders add credits.
+    # Leave unset in production, where test-mode orders are stored but add nothing.
+    lemonsqueezy_test_mode: bool = field(default_factory=lambda: _env("LEMONSQUEEZY_TEST_MODE") == "1")
 
     # Development only: /dev/sign-in hands out tokens with no email check. Never with a real project.
     dev_login: bool = field(default_factory=lambda: _env("DEV_LOGIN") == "1")

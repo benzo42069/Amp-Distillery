@@ -6,6 +6,7 @@ Routes:
   GET  /api/config          public settings the browser needs (Supabase URL, anon key, packs)
   GET  /api/me              the signed-in user's profile and balance; pays the free grant
   ...                       uploads, runs, the worker protocol and the dashboard: routes_runs.py
+  ...                       packs, checkout, the payment webhook, credit history: routes_pay.py
   /                         the website (server/web)
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from .auth import User, Verifier, bearer
 from .config import Settings
 from .db import Db
 from .gpu import from_settings as gpu_from_settings
+from .routes_pay import register as register_pay
 from .routes_runs import Loops, register as register_runs
 from .storage import from_settings as storage_from_settings
 
@@ -36,6 +38,7 @@ class Services:
         self.storage = storage if storage is not None else storage_from_settings(settings)
         self.gpu = gpu if gpu is not None else gpu_from_settings(settings)
         self.loops = None
+        self.payments = None  # the payment provider adapter, made on first use (routes_pay.py)
 
     def kick(self) -> None:
         """Wake the dispatcher (a no-op when the background loops are off, as in tests)."""
@@ -102,6 +105,7 @@ def create_app(services: Services) -> FastAPI:
         return dict(ok=True)
 
     register_runs(app, s, current_user)
+    register_pay(app, s, current_user)
 
     if s.settings.background:
         def start_loops():

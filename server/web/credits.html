@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06090c">
+<title>Credits · The Amp Distillery</title>
+<link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/app"><img src="/static/assets/brand-mark.svg" alt="" width="30" height="30"><span class="wordmark">The Amp Distillery</span></a>
+  <span class="who"><a class="ghost-link" href="/app">Back to your blends</a><span class="credits-pill" id="credits">…</span></span>
+</header>
+<main class="site">
+  <section class="panel">
+    <div class="panel-head"><h2>Buy credits</h2></div>
+    <p class="explain">1 credit per training step, plus 1,000 per model in the blend. A normal two-amp blend
+      (12,000 steps) is 14,000 credits. Unused steps come back when you stop a run early, and failed
+      runs cost nothing. Credits don't expire.</p>
+    <p class="msg ok" id="thanks" role="status" hidden></p>
+    <div class="packs" id="packs"></div>
+    <p class="msg" id="msg" role="status"></p>
+    <p class="explain">Payments are handled by Lemon Squeezy, our reseller: cards, PayPal, Apple Pay and Google Pay.
+      See the <a href="/refunds.html">refund policy</a>. A refund takes back the credits it paid for.</p>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>History</h2></div>
+    <div class="ledger" id="ledger"><p class="explain">Loading…</p></div>
+  </section>
+</main>
+<footer class="legal"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/refunds.html">Refunds</a> · Abyssal Audio LLC</footer>
+<script type="module">
+import { api, session } from "/auth.js";
+const $ = (s) => document.querySelector(s);
+const n = (v) => v.toLocaleString("en-US");
+const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = "msg " + cls; };
+const KIND = { free_grant: "Free credits", purchase: "Bought", hold: "Held for a run", release: "Returned from a run",
+               charge: "Run cost", refund: "Refunded payment", admin: "Adjustment" };
+
+async function me() {
+  const m = await api("/api/me");
+  $("#credits").textContent = `${n(m.balance)} credits`;
+  return m;
+}
+
+async function ledger() {
+  const { entries } = await api("/api/ledger");
+  const box = $("#ledger");
+  box.replaceChildren();
+  if (!entries.length) { box.innerHTML = '<p class="explain">Nothing yet.</p>'; return; }
+  for (const e of entries) {
+    const row = document.createElement("div");
+    row.className = "ledger-row";
+    const when = new Date(e.at).toLocaleString();
+    const what = KIND[e.kind] || e.kind;
+    const detail = e.run ? `“${e.run}”` : (e.note || "");
+    row.innerHTML = `<span class="when"></span><span class="what"></span><span class="amt ${e.amount < 0 ? "neg" : "pos"}"></span>`;
+    row.children[0].textContent = when;
+    row.children[1].textContent = detail ? `${what} · ${detail}` : what;
+    row.children[2].textContent = `${e.amount > 0 ? "+" : ""}${n(e.amount)}`;
+    box.append(row);
+  }
+}
+
+async function packs() {
+  const r = await (await fetch("/api/packs")).json();
+  const box = $("#packs");
+  box.replaceChildren();
+  for (const p of r.packs) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pack-card primary";
+    b.disabled = !(r.on_sale && p.available);
+    b.innerHTML = `<b></b><span></span>`;
+    b.children[0].textContent = `${n(p.credits)} credits`;
+    b.children[1].textContent = p.price || "";
+    b.onclick = async () => {
+      b.disabled = true;
+      say("Opening the payment page…");
+      try { location.href = (await api("/api/checkout", { method: "POST", json: { pack: p.key } })).url; }
+      catch (e) { say(e.message, "err"); b.disabled = false; }
+    };
+    box.append(b);
+  }
+  if (!r.on_sale) say("Buying credits isn't switched on yet.", "wait");
+}
+
+async function boot() {
+  if (!(await session())) { location.href = "/#signin"; return; }
+  const start = await me();
+  packs().catch((e) => say(e.message, "err"));
+  ledger().catch(() => {});
+  if (new URLSearchParams(location.search).has("thanks")) {
+    // The webhook usually lands within seconds; watch for the balance to change.
+    const t = $("#thanks");
+    t.hidden = false;
+    t.textContent = "Thanks! Your credits will appear here in a moment.";
+    for (let i = 0; i < 20; i++) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      const m = await me();
+      if (m.balance !== start.balance) { t.textContent = "Thanks! Your credits are in."; ledger(); break; }
+    }
+  }
+}
+boot().catch((e) => say(e.message, "err"));
+</script>
+</body>
+</html>
