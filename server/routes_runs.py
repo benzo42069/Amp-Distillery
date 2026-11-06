@@ -59,8 +59,24 @@ def _page(name: str, before: str) -> str:
     return html[:i] + BOOT + html[i:]
 
 
+MAX_UPLOAD_REQUEST = max(UPLOAD_LIMIT.values()) + 1024 * 1024  # the file plus form overhead
+
+
 def register(app, s, current_user) -> None:
     db, storage = s.db, s.storage
+
+    @app.middleware("http")
+    async def cap_upload_size(request: Request, call_next):
+        # Starlette spools the whole multipart body to disk before the handler sees it, so the
+        # size has to be refused here, from Content-Length. Browsers always send it for FormData.
+        if request.method == "POST" and request.url.path == "/api/uploads":
+            try:
+                length = int(request.headers.get("content-length", ""))
+            except ValueError:
+                return JSONResponse({"detail": "Upload size unknown."}, status_code=411)
+            if length > MAX_UPLOAD_REQUEST:
+                return JSONResponse({"detail": "That file is too large."}, status_code=413)
+        return await call_next(request)
 
     @app.exception_handler(R.NotFound)
     async def not_found(_, e):
@@ -141,10 +157,18 @@ def register(app, s, current_user) -> None:
             path = f"{user.id}/{upload_id}{ext}"
             with db.tx() as c:
                 prof = C.lock_profile(c, user.id)
-                same = c.execute("select id from uploads where user_id = %s and kind = %s and sha256 = %s",
+                same = c.execute("select id, validated, size, created_at < now() - interval '10 minutes' as stale "
+                                 "from uploads where user_id = %s and kind = %s and sha256 = %s",
                                  (user.id, kind, sha)).fetchone()
-                if same:
+                if same and same["validated"]:
                     return dict(ok=True, id=str(same["id"]), duplicate=True)
+                if same and not same["stale"]:
+                    raise ValueError(f"{name} is already being uploaded.")
+                if same:  # left over from an upload that never finished
+                    c.execute("delete from uploads where id = %s", (same["id"],))
+                    prof["storage_bytes"] = max(0, prof["storage_bytes"] - same["size"])
+                    c.execute("update profiles set storage_bytes = %s where user_id = %s",
+                              (prof["storage_bytes"], user.id))
                 count = c.execute("select count(*) as n from uploads where user_id = %s", (user.id,)).fetchone()["n"]
                 if count >= MAX_UPLOADS:
                     raise ValueError(f"You can keep up to {MAX_UPLOADS} files. Delete some first.")

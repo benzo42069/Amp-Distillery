@@ -258,11 +258,13 @@ def test_full_run_charges_steps_done(client, services, user, dburi):
     for i, link in start["downloads"].items():
         got = client.get(link["url"])
         assert got.status_code == 200 and json.loads(got.content)["architecture"] == "WaveNet" and link["kind"] == "nam"
-    assert worker(client, "start", run_id, token).status_code == 403  # one use only
+    again = worker(client, "start", run_id, token)  # a retry after a lost reply gets the same job
+    assert again.status_code == 200 and again.json()["request"] == req
 
     p = worker(client, "progress", run_id, token, progress=dict(phase="training", step=900, steps=2000, best=0.02),
                snapshots=[dict(step=s, esr=0.1) for s in range(100, 1000, 100)], target=dict(x=[1, 2]))
     assert p.json() == dict(stop_requested=False)
+    assert worker(client, "start", run_id, token).status_code == 403  # not once training has begun
     snaps = client.get("/api/runs/first/snapshots?after=-1", headers=h).json()
     assert snaps["target"] == dict(x=[1, 2]) and [s["step"] for s in snaps["snaps"]][-1] == 900
     assert [s["step"] for s in client.get("/api/runs/first/snapshots?after=500", headers=h).json()["snaps"]] == [600, 700, 800, 900]
@@ -421,3 +423,72 @@ def test_dev_login_is_off_and_refused_with_a_real_project(client):
                  gpu="fake", link_secret="x").check()
     with pytest.raises(RuntimeError):
         Settings(database_url="x", supabase_jwt_secret="s", dev_login=True, storage="supabase", gpu="fake").check()
+
+
+# ---------- review fixes ----------
+
+def test_watchdog_time_limit_counts_from_training_start(client, services, user, dburi):
+    """Waiting for a GPU (cold start, image pull) must not use up the training time limit."""
+    uid, h = user
+    a, b = two_models(client, h)
+    run_id = client.post("/api/train", headers=h, json=blend("slow", [a, b], steps=100)).json()["id"]
+    dispatch(services)
+    token = services.gpu.submitted[-1][1]
+    # 8 minutes in 'starting' with a job id: under the 15 minutes allowed there.
+    sql(dburi, "update runs set started_at = now() - interval '8 minutes' where id = %s", (run_id,))
+    assert R.watchdog_once(services.db, services.gpu) == []
+    assert worker(client, "start", run_id, token).status_code == 200
+    row = run_row(dburi, run_id)
+    assert row["status"] == "training"
+    assert sql(dburi, "select now() - started_at < interval '1 minute' from runs where id = %s", (run_id,))[0][0]
+    # A Quick run that has been training 3 minutes after an 11 minute wait is healthy.
+    sql(dburi, "update runs set started_at = now() - interval '3 minutes' where id = %s", (run_id,))
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=50))
+    assert R.watchdog_once(services.db, services.gpu) == [] and services.gpu.cancelled == []
+
+
+def test_worker_numbers_are_clamped(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    assert worker(client, "progress", run_id, token, progress=dict(phase="training", step=10**12)).status_code == 200
+    assert run_row(dburi, run_id)["steps_done"] == 2000
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=1)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    worker(client, "done", run_id, token, ok=True, steps_done=-100000, files=["first.nam"])
+    row = run_row(dburi, run_id)
+    assert row["status"] == "done" and row["steps_done"] == 0
+    assert bal(dburi, uid) == 34000 - 2000  # the per-model part only; never a credit
+
+
+def test_output_names_must_match_exactly(client, services, user):
+    run_id, token, _ = started(client, services, user)
+    assert worker(client, "uploads", run_id, token, files=[dict(name="report.json\n", size=1)]).status_code == 400
+
+
+def test_failure_messages_end_with_a_full_stop(client, services, user, dburi):
+    run_id, token, _ = started(client, services, user)
+    worker(client, "done", run_id, token, ok=False, error="boom")
+    assert run_row(dburi, run_id)["error"] == "boom. Your credits were returned."
+
+
+def test_unfinished_upload_does_not_block_the_file(client, user, dburi):
+    uid, h = user
+    data = nam_bytes("Stuck", 9)
+    first = upload(client, h, "Stuck.nam", data).json()["id"]
+    sql(dburi, "update uploads set validated = false, created_at = now() - interval '1 hour' where id = %s", (first,))
+    again = upload(client, h, "Stuck.nam", data).json()
+    assert again["duplicate"] is False and again["id"] != first
+    assert [t["id"] for t in client.get("/api/library", headers=h).json()] == [again["id"]]
+    used = sql(dburi, "select storage_bytes from profiles where user_id = %s", (uid,))[0][0]
+    assert used == len(data)
+    # One still in flight is reported, not handed back.
+    sql(dburi, "update uploads set validated = false, created_at = now() where id = %s", (again["id"],))
+    r = upload(client, h, "Stuck.nam", data)
+    assert r.status_code == 400 and "already being uploaded" in r.json()["detail"]
+
+
+def test_oversized_upload_refused_before_reading(client, user):
+    uid, h = user
+    r = client.post("/api/uploads", headers=dict(h, **{"content-length": str(200 * 1024 * 1024)}),
+                    content=b"x" * 10)
+    assert r.status_code == 413

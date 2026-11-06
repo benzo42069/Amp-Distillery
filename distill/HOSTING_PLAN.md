@@ -316,7 +316,7 @@ Claims the plan depends on that should be confirmed against current docs:
 
 - Several jobs per GPU (subprocess per job, async handler): about 1.9× runs per hour at 4 per GPU.
 - Queue priority for paid users or subscribers; a cap on the share of workers free credits can use.
-- More than one API instance (the `SKIP LOCKED` dispatcher already allows it).
+- More than one API instance. `SKIP LOCKED` stops two instances taking the same run, but the in-flight cap and the one-run-per-user rule are checked without a shared lock, so either run the dispatcher in one instance only or lock a single row (for example a `dispatcher` row) around each dispatch first.
 - A shared render cache across workers, only if local-disk hits prove too rare.
 - Automatic retry of runs lost to a preempted worker.
 - Subscriptions; monthly credit refills.

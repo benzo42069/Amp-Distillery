@@ -129,15 +129,16 @@ def _finish_failed(c, run_id, from_states, error: str | None, internal: str | No
 
 
 def finish_done(c, run_id, steps_done: int, best_esr, outputs: list[str], report: dict | None) -> bool:
+    steps_done = max(0, int(steps_done))
     run = c.execute(
-        "update runs set status = 'done', steps_done = %s, best_esr = %s, outputs = %s, report = %s, "
+        "update runs set status = 'done', steps_done = least(%s, steps), best_esr = %s, outputs = %s, report = %s, "
         "finished_at = now(), job_token_hash = null, output_path = user_id::text || '/' || id::text "
         "where id = %s and status in ('training', 'exporting') returning id, user_id, credits_held, steps, teacher_count",
         (steps_done, best_esr, json.dumps(outputs), json.dumps(report) if report else None, run_id)).fetchone()
     if run is None:
         return False
     _release(c, run)
-    charge = min(C.run_cost(min(steps_done, run["steps"]), run["teacher_count"]), run["credits_held"])
+    charge = max(0, min(C.run_cost(min(steps_done, run["steps"]), run["teacher_count"]), run["credits_held"]))
     C.add_entry(c, run["user_id"], -charge, "charge", f"run:{run_id}:charge", run_id=run_id,
                 note=f"{steps_done} steps, {run['teacher_count']} models")
     c.execute("delete from run_snapshots where run_id = %s", (run_id,))
@@ -174,8 +175,8 @@ def dispatch_once(db, gpu, max_in_flight: int) -> str | None:
                            "returned; please try again.", internal=repr(e)[:500])
         return str(run_id)
     with db.tx() as c:
-        c.execute("update runs set runpod_job_id = %s where id = %s and status in ('starting', 'training')",
-                  (job_id, run_id))
+        c.execute("update runs set runpod_job_id = %s where id = %s and job_token_hash = %s "
+                  "and status in ('starting', 'training')", (job_id, run_id, token_hash(token)))
     return str(run_id)
 
 
@@ -199,11 +200,17 @@ def watchdog_once(db, gpu) -> list[str]:
             reason = "The run didn't start on a GPU in time."
         elif r["status"] != "starting" and r["quiet"] > NO_PROGRESS_S:
             reason = "We lost contact with the GPU running this."
-        elif r["age"] > time_limit(r["steps"], r["teacher_count"]) + LIMIT_SLACK_S:
+        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"]) + LIMIT_SLACK_S:
             reason = "The run went over its time limit."
         if reason is None:
             continue
         with db.tx() as c:
+            # Re-read under a lock: a progress post or status change since the scan above wins.
+            now = c.execute("select status, last_progress_at, started_at from runs where id = %s for update",
+                            (r["id"],)).fetchone()
+            if now is None or (now["status"], now["last_progress_at"], now["started_at"]) != \
+                    (r["status"], r["last_progress_at"], r["started_at"]):
+                continue
             failed = _finish_failed(c, r["id"], (r["status"],), reason + " Your credits were returned.",
                                     internal=f"watchdog: {reason}")
         if failed:
@@ -232,8 +239,14 @@ def worker_run(c, run_id: str, token: str, states=ACTIVE, lock: bool = False) ->
 
 def worker_start(db, storage, run_id: str, token: str) -> dict:
     with db.tx() as c:
-        run = worker_run(c, run_id, token, ("starting",), lock=True)  # one use only
-        c.execute("update runs set status = 'training', last_progress_at = now() where id = %s", (run_id,))
+        # A retry after a lost reply is fine while the run hasn't reported progress yet.
+        run = worker_run(c, run_id, token, ("starting", "training"), lock=True)
+        if run["status"] == "training" and run["steps_done"]:
+            raise PermissionError("already started")
+        if run["status"] == "starting":
+            # started_at counted from dispatch while waiting for a GPU; from here it is training time.
+            c.execute("update runs set status = 'training', started_at = now(), last_progress_at = now() "
+                      "where id = %s", (run_id,))
         recipe = run["recipe"]
         ids = [t["file"] for t in recipe["teachers"]] + [recipe[k] for k in ("input", "validation_input") if recipe.get(k)]
         ups = {str(u["id"]): u for u in c.execute(
@@ -248,6 +261,13 @@ def worker_start(db, storage, run_id: str, token: str) -> dict:
     downloads = {i: dict(url=storage.download_url("uploads", ups[i]["storage_path"], 3600),
                          kind="nam" if ups[i]["kind"] == "teacher" else "wav") for i in ids}
     return dict(request=recipe, downloads=downloads)
+
+
+def _int(v) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
@@ -265,7 +285,7 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
         best = progress.get("best")
         c.execute("update runs set progress = %s, steps_done = greatest(steps_done, %s), last_progress_at = now(), "
                   "best_esr = coalesce(%s, best_esr), status = %s where id = %s and status in ('training', 'exporting')",
-                  (json.dumps(progress), int(progress.get("step") or 0),
+                  (json.dumps(progress), max(0, min(_int(progress.get("step")), run["steps"])),
                    best if isinstance(best, (int, float)) and best == best and best != float("inf") else None,
                    status, run_id))
         if isinstance(body.get("target"), dict):
@@ -291,7 +311,7 @@ def worker_uploads(db, storage, run_id: str, token: str, body: dict) -> dict:
     out = {}
     for f in files:
         name = str((f or {}).get("name") or "")
-        if not OUTPUT_RE.match(name) or int((f or {}).get("size") or 0) > 60 * 1024 * 1024:
+        if not OUTPUT_RE.fullmatch(name) or int((f or {}).get("size") or 0) > 60 * 1024 * 1024:
             raise ValueError(f"not an allowed output: {name!r}")
         out[name] = storage.upload_url("outputs", f"{prefix}/{name}")
     return dict(uploads=out)
@@ -301,13 +321,15 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     with db.tx() as c:
         run = worker_run(c, run_id, token, ("training", "exporting"))
     if not body.get("ok"):
-        err = str(body.get("error") or "The run failed.")[:300]
+        err = str(body.get("error") or "The run failed.")[:300].rstrip()
+        if not err.endswith((".", "!", "?")):
+            err += "."
         internal = json.dumps({k: body.get(k) for k in ("internal_error", "log_tail", "timed_out")})[:20000]
         with db.tx() as c:
             _finish_failed(c, run_id, ("training", "exporting"), err + " Your credits were returned.", internal=internal)
         return dict(ok=True)
     prefix = output_prefix(run["user_id"], run_id)
-    names = [n for n in body.get("files") or [] if isinstance(n, str) and OUTPUT_RE.match(n)]
+    names = [n for n in body.get("files") or [] if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
     present = [n for n in names if storage.size("outputs", f"{prefix}/{n}")]
     if not any(n.endswith(".nam") for n in present):
         with db.tx() as c:
@@ -322,7 +344,7 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
             report["teachers"] = [{"label": t.get("label")} for t in full.get("teachers") or []]
         except Exception:
             report = None
-    steps_done = int(body.get("steps_done") or run["steps_done"] or 0)
+    steps_done = max(0, min(_int(body.get("steps_done") or run["steps_done"]), run["steps"]))
     best = body.get("best_val_esr")
     with db.tx() as c:
         finish_done(c, run_id, steps_done, best if isinstance(best, (int, float)) else run["best_esr"], present, report)
