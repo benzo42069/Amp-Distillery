@@ -6,6 +6,7 @@
   export RUN_DIR --blend LABEL=W [...] --name NAME
                                                morph runs: write a new blend point as a .nam
   bench  [--teacher A.nam ...] [--steps N ...]  time renders and training on this machine
+  worker [--once JOB.json]                     hosted GPU worker (RunPod Serverless handler)
 """
 from __future__ import annotations
 
@@ -89,6 +90,9 @@ def main(argv=None):
     s.add_argument("--price", type=float, default=0.58, help="GPU $/hour for the cost column")
     s.add_argument("--out", help="output folder (default ./bench-output)")
     s.set_defaults(fn=lambda a: __import__("distill.bench", fromlist=["main"]).main(a))
+    s = sub.add_parser("worker")
+    s.add_argument("--once", metavar="JOB.json", help="run one job from a file instead of serving RunPod")
+    s.set_defaults(fn=lambda a: __import__("distill.worker", fromlist=["main"]).main(a))
     a = p.parse_args(argv)
     a.fn(a)
 

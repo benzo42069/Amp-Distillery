@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import resource
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,6 +22,11 @@ RUNNER_BIN = Path(os.environ.get("DISTILL_RUNNER") or RUNNER_DIR / "target" / "r
 # Teacher models live outside the repo: ~/NAM by default, or the folder in DISTILL_TEACHERS.
 # One subfolder per pack shows up as one group in the dashboard.
 LIBRARY = Path(os.environ.get("DISTILL_TEACHERS") or Path.home() / "NAM").expanduser()
+# Hosted worker: every file is downloaded into a scratch folder and named by absolute path,
+# so never fall back to the library or the repo, and give each render hard limits.
+WORKER_MODE = os.environ.get("DISTILL_WORKER") == "1"
+RENDER_TIMEOUT = float(os.environ.get("DISTILL_RENDER_TIMEOUT") or 0) or None  # seconds per teacher
+RENDER_MEMORY_MB = int(os.environ.get("DISTILL_RENDER_MEMORY_MB") or 0)  # address-space cap, Linux only
 SKIP_DIRS = {"gain", "qualification", "triage", "distill", ".git", "runs"}
 WARMUP = 8192  # zero samples fed before rendering; above every corpus model's receptive field
 
@@ -92,6 +98,11 @@ def catalog(root: str | Path | None = None, find: str | None = None) -> list[dic
 
 
 def resolve(path: str) -> Path:
+    if WORKER_MODE:
+        p = Path(path)
+        if not p.is_absolute() or not p.is_file():
+            raise FileNotFoundError(path)
+        return p
     p = Path(path).expanduser()
     if not p.is_absolute() and not p.exists():
         p = LIBRARY / p if (LIBRARY / p).exists() else REPO / p
@@ -126,11 +137,24 @@ def render(nam: str | Path, x: np.ndarray, cache_dir: Path, width: int = -1,
     src = cache_dir / f"{key}.in.f32"
     (x * np.float32(10 ** (gain_db / 20))).astype("<f4").tofile(src)
     tmp = out.with_suffix(".tmp")
-    r = subprocess.run([str(ensure_runner()), "render", str(nam), str(width), str(src), str(tmp),
-                        "512", str(WARMUP)], capture_output=True, text=True)
-    src.unlink(missing_ok=True)
-    if r.returncode != 0:
-        raise RuntimeError(f"render failed for {nam}: {r.stdout}{r.stderr}")
+    proc = subprocess.Popen([str(ensure_runner()), "render", str(nam), str(width), str(src), str(tmp),
+                             "512", str(WARMUP)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if RENDER_MEMORY_MB and hasattr(resource, "prlimit"):  # Linux only; the worker image is Linux
+        cap = RENDER_MEMORY_MB * 1024 * 1024
+        try:
+            resource.prlimit(proc.pid, resource.RLIMIT_AS, (cap, cap))
+        except ProcessLookupError:
+            pass  # already finished
+    try:
+        stdout, stderr = proc.communicate(timeout=RENDER_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise RuntimeError(f"render of {nam.name} took longer than {RENDER_TIMEOUT:.0f} s") from None
+    finally:
+        src.unlink(missing_ok=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"render failed for {nam}: {stdout}{stderr}")
     tmp.rename(out)
     return np.fromfile(out, "<f4")
 

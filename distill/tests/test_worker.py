@@ -1,0 +1,195 @@
+"""End-to-end test of the hosted worker against a fake API, on this machine.
+
+    python -m distill.tests.test_worker                       # uses ~/Documents/NAM EXAMPLES
+    python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500
+    python -m distill.tests.test_worker --quick               # checks only, no training
+
+Covers: request validation, a reused job token, a bad .nam and a stereo DI (rejected with
+a message), one full mix job (valid .nam uploaded, progress and snapshots relayed), and
+a stop request mid-run (ends early, still uploads the best model).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .. import validate as V
+from .. import worker as W
+from ..audio import write_wav
+from .fake_api import FakeApi
+
+DEFAULT_TEACHERS = Path.home() / "Documents" / "NAM EXAMPLES"
+
+
+def check(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+    print(f"  ok  {msg}")
+
+
+def raises(fn, text):
+    try:
+        fn()
+    except ValueError as e:
+        check(text in str(e), f"rejected: {e}")
+        return
+    raise AssertionError(f"expected a ValueError containing {text!r}")
+
+
+def test_validate(nam: Path, tmp: Path):
+    print("validate")
+    ok = lambda t: "x.nam"  # noqa: E731
+    base = dict(name="t", teachers=[dict(file="a", label="A", weight=1)])
+    check(V.build_recipe(base, ok)["steps"] == 12000, "defaults fill in")
+    raises(lambda: V.build_recipe(dict(base, name="../x"), ok), "short name")
+    raises(lambda: V.build_recipe(dict(base, teachers=[]), ok), "at least one")
+    raises(lambda: V.build_recipe(dict(base, teachers=[dict(label="A")] * 9), ok), "up to 8")
+    raises(lambda: V.build_recipe(dict(base, teachers=[dict(label="A"), dict(label="A")]), ok), "unique")
+    raises(lambda: V.build_recipe(dict(base, teachers=[dict(label="A", weight="nan")]), ok), "finite")
+    raises(lambda: V.build_recipe(dict(base, teachers=[dict(label="A", weight=0)]), ok), "above zero")
+    raises(lambda: V.build_recipe(dict(base, teachers=[dict(label="A", drive_db=99)]), ok), "Drive")
+    raises(lambda: V.build_recipe(dict(base, input="di"), ok), "not allowed")
+    check(V.build_recipe(dict(base, steps=10 ** 9), ok)["steps"] == V.MAX_STEPS, "steps clamped")
+    V.check_nam(nam)
+    check(True, f"{nam.name} passes check_nam")
+    junk = tmp / "junk.nam"
+    junk.write_text(json.dumps(dict(architecture="Transformer", config={}, weights=[])))
+    raises(lambda: V.check_nam(junk), "not supported")
+    junk.write_bytes(b"\x00" * 100)
+    raises(lambda: V.check_nam(junk), "not JSON")
+    big = tmp / "big.nam"
+    big.write_bytes(b" " * (V.MAX_NAM_BYTES + 1))
+    raises(lambda: V.check_nam(big), "larger than")
+    mono = tmp / "mono.wav"
+    write_wav(mono, np.zeros(48000, np.float32))
+    V.check_di(mono)
+    check(True, "48 kHz mono DI passes check_di")
+    raises(lambda: V.check_di(_stereo(tmp / "stereo.wav")), "mono")
+    long = tmp / "long.wav"
+    write_wav(long, np.zeros(48000 * 241, np.float32))
+    raises(lambda: V.check_di(long), "longer than")
+
+
+def _stereo(p: Path) -> Path:
+    import struct
+    frames = 4800
+    data = b"\x00\x00" * 2 * frames
+    fmt = struct.pack("<HHIIHH", 1, 2, 48000, 48000 * 4, 4, 16)
+    p.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE" + b"fmt " + struct.pack("<I", 16)
+                  + fmt + b"data" + struct.pack("<I", len(data)) + data)
+    return p
+
+
+def job(api: FakeApi, run_id: str, request: dict, stop_at_step=None, token=None) -> dict:
+    token = token or f"tok-{run_id}"
+    api.add_run(run_id, token, request, stop_at_step)
+    return W.run_job(dict(run_id=run_id, job_token=token, api_url=api.url))
+
+
+def test_rejections(api: FakeApi, teachers: list[Path], tmp: Path):
+    print("rejections")
+    api.add_file("t0", teachers[0])
+    req = dict(name="r", steps=100, teachers=[dict(file="t0", label="A")])
+    r = job(api, "reuse", req)
+    check(r["ok"], f"a 100-step job runs: {r.get('error', '')} {r.get('internal_error', '')}")
+    r2 = W.run_job(dict(run_id="reuse", job_token="tok-reuse", api_url=api.url))
+    check(not r2["ok"] and "409" in r2["error"], "a used job token cannot start again")
+    check(api.runs["reuse"]["done"] is not None, "first use reported done")
+    r = W.run_job(dict(run_id="nope", job_token="x", api_url=api.url))
+    check(not r["ok"] and "401" in r["error"], "unknown run is refused")
+
+    bad = tmp / "bad.nam"
+    bad.write_text(json.dumps(dict(architecture="WaveNet", config={}, weights=[], sample_rate=44100)))
+    api.add_file("bad", bad)
+    r = job(api, "badnam", dict(req, teachers=[dict(file="bad", label="A")]))
+    check(not r["ok"] and "44100 Hz" in r["error"], f"44.1 kHz model rejected: {r['error']}")
+    check(api.runs["badnam"]["done"]["ok"] is False, "failure reported to /worker/done")
+
+    api.add_file("stereo", _stereo(tmp / "stereo.wav"))
+    r = job(api, "stereo", dict(req, input="stereo"))
+    check(not r["ok"] and "mono" in r["error"], f"stereo DI rejected: {r['error']}")
+    r = job(api, "unknown", dict(req, teachers=[dict(file="t9", label="A")]))
+    check(not r["ok"] and "Unknown file" in r["error"], "file id not in downloads is rejected")
+    r = job(api, "path", dict(req, teachers=[dict(file="../../etc/passwd", label="A")]))
+    check(not r["ok"] and "Unknown file" in r["error"], "path instead of id is rejected")
+
+
+def _request(name, teachers, steps):
+    return dict(name=name, mode="mix", student="standard", steps=steps,
+                teachers=[dict(file=f"t{i}", label=p.stem[:32], weight=1) for i, p in enumerate(teachers)])
+
+
+def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
+    print(f"full job: {len(teachers)} teachers, {steps} steps")
+    t0 = time.time()
+    r = job(api, "full", _request("e2e mix", teachers, steps))
+    run = api.runs["full"]
+    print(f"     {time.time() - t0:.0f} s, result {json.dumps({k: r[k] for k in ('ok', 'best_val_esr', 'steps_done', 'seconds')})}")
+    check(r["ok"], f"job succeeded {r.get('error', '')}")
+    check(run["done"]["ok"] and run["done"]["steps_done"] == steps, f"done reported all {steps} steps")
+    check("e2e mix.nam" in run["uploaded"], "the .nam was uploaded")
+    for f in ("report.json", "student.pt", "preview-blend-student.wav"):
+        check(f in run["uploaded"], f"{f} uploaded")
+    V.check_nam(out / "full" / "e2e mix.nam")
+    check(True, "uploaded .nam passes check_nam")
+    phases = {p.get("phase") for p in run["progress"]}
+    check({"training", "done"} <= phases, f"progress relayed through phases {sorted(phases)}")
+    check(run["snapshots"] and run["target"] is not None, f"{len(run['snapshots'])} snapshots and the target relayed")
+    check(not r["stopped"] and not r["timed_out"], "not stopped")
+
+
+def test_stop(api: FakeApi, teachers: list[Path], stop_at: int, out: Path):
+    print(f"stop: ask to stop at step {stop_at} of 12000")
+    r = job(api, "stop", _request("e2e stop", teachers, 12000), stop_at_step=stop_at)
+    run = api.runs["stop"]
+    print(f"     result {json.dumps({k: r[k] for k in ('ok', 'stopped', 'best_val_esr', 'steps_done', 'seconds')})}")
+    check(r["ok"] and r["stopped"], "job ended as stopped")
+    check(r["steps_done"] < stop_at + 500, f"stopped soon after the request (step {r['steps_done']}, "
+                                            f"stop sent at {run['stop_sent_at']})")
+    check(r["best_val_esr"] is not None, "kept a best model")
+    check("e2e stop.nam" in run["uploaded"], "the best model's .nam was uploaded")
+    V.check_nam(out / "stop" / "e2e stop.nam")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--teachers", nargs="+", type=Path)
+    ap.add_argument("--steps", type=int, default=500)
+    ap.add_argument("--stop-at", type=int, default=200)
+    ap.add_argument("--quick", action="store_true", help="validation and rejections only")
+    ap.add_argument("--keep", action="store_true", help="keep the temp folder")
+    a = ap.parse_args()
+    teachers = a.teachers or sorted(DEFAULT_TEACHERS.glob("*.nam"))
+    if not teachers:
+        raise SystemExit("No teachers: pass --teachers or put .nam files in ~/Documents/NAM EXAMPLES")
+    tmp = Path(tempfile.mkdtemp(prefix="distill-worker-test-"))
+    os.environ.setdefault("DISTILL_SCRATCH", str(tmp / "scratch"))
+    api = FakeApi(tmp / "storage")
+    try:
+        test_validate(teachers[0], tmp)
+        test_rejections(api, teachers, tmp)
+        if not a.quick:
+            for i, p in enumerate(teachers):
+                api.add_file(f"t{i}", p)
+            test_full(api, teachers, a.steps, tmp / "storage")
+            test_stop(api, teachers, a.stop_at, tmp / "storage")
+        left = list((tmp / "scratch").glob("job-*"))
+        check(not left, "job folders cleaned up")
+        print("all passed")
+    finally:
+        api.close()
+        if not a.keep:
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            print(f"kept {tmp}")
+
+
+if __name__ == "__main__":
+    main()

@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -23,16 +22,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import teachers as T
-from .shaping import DEFAULT_CROSSOVERS, MAX_DRIVE_DB
-from .shares import MAX_TEACHERS
+from . import validate as V
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 SIGNALS = HERE / "signals"
 RUNS = T.REPO / "runs"
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
-LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
-N_BANDS = len(DEFAULT_CROSSOVERS) + 1  # Low / Mid / High
+NAME_RE, LABEL_RE, N_BANDS = V.NAME_RE, V.LABEL_RE, V.N_BANDS
 
 
 class State:
@@ -158,58 +154,20 @@ def start_training(body: dict) -> dict:
         raise ValueError(f"'{STATE.running()}' is still training. Stop it or wait for it to finish.")
     if d.exists():
         raise ValueError(f"A run called '{name}' already exists. Pick another name.")
-    teachers = body.get("teachers") or []
-    if not teachers:
-        raise ValueError("Add at least one model.")
-    if len(teachers) > MAX_TEACHERS:
-        raise ValueError(f"A blend can use up to {MAX_TEACHERS} models.")
-    if body.get("mode") == "morph" and len(teachers) < 2:
-        raise ValueError("Morph needs at least two models.")
     known = {r["path"] for r in STATE.library_rows()}
-    labels = set()
-    clean = []
-    for t in teachers:
+
+    def teacher_path(t):
         if t.get("path") not in known:
             raise ValueError(f"Unknown model: {t.get('path')}")
-        label = (t.get("label") or "").strip()
-        if not LABEL_RE.match(label) or label in labels:
-            raise ValueError(f"Each model needs a short unique label (letters, numbers, - _ .): {label!r}")
-        labels.add(label)
-        w = float(t.get("weight", 1))
-        if not 0 <= w <= 1000:
-            raise ValueError("weights must be between 0 and 1000")
-        entry = dict(path=t["path"], label=label, weight=w)
-        drive = float(t.get("drive_db", 0))
-        if not -MAX_DRIVE_DB <= drive <= MAX_DRIVE_DB:
-            raise ValueError(f"Drive must be within ±{MAX_DRIVE_DB:g} dB.")
-        if drive:
-            entry["drive_db"] = drive
-        bands = t.get("band_weights")
-        if bands is not None:
-            if (not isinstance(bands, list) or len(bands) != N_BANDS
-                    or not all(isinstance(v, (int, float)) and 0 <= v <= 1000 for v in bands)):
-                raise ValueError(f"Tone bands need {N_BANDS} values between 0 and 1000.")
-            entry["band_weights"] = [float(v) for v in bands]
-        clean.append(entry)
-    if body.get("mode") != "morph" and sum(t["weight"] for t in clean) <= 0:
-        raise ValueError("At least one weight must be above zero.")
-    if any("band_weights" in t for t in clean):
-        shares = [t.get("band_weights") or [t["weight"]] * N_BANDS for t in clean]
-        if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
-            raise ValueError("Every tone band needs at least one model above zero.")
-    recipe = dict(name=name, mode="morph" if body.get("mode") == "morph" else "mix",
-                  student=body.get("student") if body.get("student") in ("standard", "lite", "feather", "nano") else "standard",
-                  steps=int(min(max(int(body.get("steps", 12000)), 100), 200000)),
-                  teachers=clean)
-    for key in ("input", "validation_input"):
-        v = (body.get(key) or "").strip()
-        if v:
-            p = Path(v).expanduser()
-            if not p.is_file():
-                raise ValueError(f"File not found: {v}")
-            recipe[key] = str(p.resolve())
-    if body.get("calibrate_input_dbu") not in (None, ""):
-        recipe["calibrate_input_dbu"] = float(body["calibrate_input_dbu"])
+        return t["path"]
+
+    def input_path(key, v):
+        p = Path(v).expanduser()
+        if not p.is_file():
+            raise ValueError(f"File not found: {v}")
+        return str(p.resolve())
+
+    recipe = V.build_recipe(body, teacher_path, input_path)
     d.mkdir(parents=True)
     rp = d / "recipe.json"
     rp.write_text(json.dumps(recipe, indent=2))

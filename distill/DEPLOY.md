@@ -8,9 +8,12 @@ and the renderer source, and the build workflow fails if any `.nam` file is in t
 - **Published image:** every push that touches Distill or the renderer runs
   `.github/workflows/worker-image.yml`, which pushes `ghcr.io/benzo42069/distill-worker:<branch>`.
   This needs GitHub Actions to be enabled.
-- **Serverless, later:** RunPod can build the endpoint image itself from this repo's
-  Dockerfile (its GitHub integration), with no Actions and no registry. The amp packs stay out of
-  the image either way, but RunPod's builder would download the whole repo to build it.
+- **Serverless:** RunPod can build the endpoint image itself from this repo's Dockerfile
+  (its GitHub integration), with no Actions and no registry. The amp packs stay out of the image
+  either way, but RunPod's builder downloads the whole repo to build it. See *Serverless worker*
+  below.
+- **Default command:** the image runs the Serverless worker (`python -m distill worker`). For a
+  benchmark, override the command with `python -m distill bench`.
 
 ## Benchmark on a RunPod Pod
 
@@ -89,3 +92,63 @@ For a listening check with real amps, pass your own teachers to the benchmark:
 - **GPU cost per run:** `total` time × the hourly price. The `cost` column assumes RunPod
   Serverless 16 GB Flex at $0.58/hr; change it with `--price`.
 - **Render time:** a share of every run until rendered teachers are cached between users.
+
+## Serverless worker
+
+`python -m distill worker` is the RunPod Serverless handler (`distill/worker.py`). It runs one
+job at a time and holds no storage keys. A RunPod job's input is only:
+
+```json
+{"run_id": "r_123", "job_token": "<one-time token>"}
+```
+
+The worker then talks to the API at `DISTILL_API_URL`. Every call sends
+`Authorization: Bearer <job token>`:
+
+| Call | Sends | Gets back |
+|---|---|---|
+| `POST /worker/start` | `run_id` | `request` (the blend request, with upload ids in place of paths) and `downloads` (`{id: {url, kind}}`, signed links) |
+| `POST /worker/progress`, every 3 s | `progress.json`, new monitor snapshots (at most 80), the snapshot target once | `stop_requested` |
+| `POST /worker/uploads` | the output files' names and sizes | a signed PUT link for each |
+| `POST /worker/done` | `ok`, `error`, `stopped`, `timed_out`, `best_val_esr`, `steps_done`, `files`, timings, the last 40 log lines | — |
+
+The upload links are requested at the end rather than at start, so they cannot expire during
+a long run. A `/worker/start` must fail for a token that was already used.
+
+What the worker checks before it trains:
+
+- **Request:** the same rules as the dashboard's Train button (`distill/validate.py`).
+- **References:** they must be upload ids listed in `downloads`, never paths.
+- **`.nam` files:** at most 5 MB, the right JSON shape, an architecture the renderer runs, 48 kHz.
+- **DIs:** 48 kHz mono WAV, at most 4 minutes and 50 MB.
+- **Isolation:** with `DISTILL_WORKER=1`, the library and repo fallbacks for finding files are off.
+
+Limits while it runs:
+
+- **Each render:** a time limit (`DISTILL_RENDER_TIMEOUT`, by default half the job's limit) and an
+  8 GB memory cap (`DISTILL_RENDER_MEMORY_MB`, Linux only).
+- **The whole run:** a hard limit of 1.5 × (steps ÷ 28 + 25 s × teachers + 60 s). At the limit the
+  worker stops the run with its best model. 90 s later it kills the run.
+
+**A user's stop** becomes the run's `STOP` file, so the run ends with its best model. Never
+cancel the RunPod job to stop a run.
+
+**Outputs uploaded:** every `.nam`, `report.json`, `student.pt` and the `preview-*.wav` files.
+
+**Errors:**
+- *Problems with the job itself* (a bad file, a bad request): `error` holds a message that is
+  safe to show the user.
+- *Anything else:* `error` is a generic message, and `internal_error` plus `log_tail` are for us.
+
+**Endpoint settings:** 16 GB GPU (RTX A4000 / 4000 Ada), execution timeout 65 minutes, one job
+per worker, and `DISTILL_API_URL` set in the endpoint's environment.
+
+**Test locally, no RunPod and no API needed:** a fake API stands in for both the API and storage.
+
+```
+python -m distill.tests.test_worker              # your teachers from ~/Documents/NAM EXAMPLES
+python -m distill.tests.test_worker --quick      # validation and rejections only
+python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500 --stop-at 200
+```
+
+To run one job by hand against a real API, use `python -m distill worker --once job.json`.
