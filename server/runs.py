@@ -74,6 +74,12 @@ def submit(db, user_id: str, body: dict) -> dict:
         cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
 
         C.lock_profile(c, user_id)
+        # Look again under the lock: a file may have been deleted (or the account) while we waited.
+        ids = {t["file"] for t in recipe["teachers"]} | {recipe[k] for k in ("input", "validation_input") if recipe.get(k)}
+        still = c.execute("select count(*) as n from uploads where user_id = %s and validated and id = any(%s::uuid[])",
+                          (user_id, list(ids))).fetchone()["n"]
+        if still != len(ids):
+            raise ValueError("One of the files in this blend was just deleted. Pick it again.")
         bal = C.balance(c, user_id)
         if bal < cost:
             raise ValueError(f"This run needs {cost:,} credits and you have {max(bal, 0):,}. Buy more credits or "
