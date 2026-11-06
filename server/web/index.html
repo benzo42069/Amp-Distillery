@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06090c">
+<title>The Amp Distillery</title>
+<meta name="description" content="Blend your NAM captures into one model. Upload your amps, set the mix, download a .nam.">
+<link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><img src="/static/assets/brand-mark.svg" alt="" width="30" height="30"><span class="wordmark">The Amp Distillery</span></span>
+</header>
+<main class="site">
+  <section class="hero">
+    <div class="panel">
+      <h1>Distill your amps into one model</h1>
+      <p>Upload the NAM captures you own, choose how much of each you want, and get back a single
+         <code>.nam</code> that plays the blend. Training runs on our GPUs; you watch it learn live.</p>
+      <p>New accounts get <b id="grant">34,000</b> free credits, enough for two full-length blends of two amps.</p>
+      <div class="facts">
+        <div class="stat"><b>1 credit</b><span>per training step</span></div>
+        <div class="stat"><b>1,000</b><span>credits per model in the blend</span></div>
+        <div class="stat"><b>$5</b><span>for 50,000 credits</span></div>
+      </div>
+    </div>
+    <div class="panel signin" id="signin">
+      <div class="panel-head"><h2>Sign in or create an account</h2></div>
+      <button class="ghost" id="google" type="button">Continue with Google</button>
+      <button class="ghost apple" id="apple" type="button">Continue with Apple</button>
+      <div class="or">or get a login link and code by email</div>
+      <form id="emailForm" class="signin">
+        <input type="email" id="email" required autocomplete="email" placeholder="you@example.com" aria-label="Email address">
+        <button class="primary" type="submit">Email me a login link</button>
+      </form>
+      <form id="codeForm" class="signin" hidden>
+        <p class="msg">We sent a link and a 6-digit code to <b id="sentTo"></b>. Click the link, or type the code here:</p>
+        <input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="6-digit code">
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p class="msg" id="msg" role="status"></p>
+      <p class="explain">By signing in you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy policy</a>.
+        Only upload captures you own or have the rights to use.</p>
+    </div>
+  </section>
+</main>
+<footer class="legal"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/refunds.html">Refunds</a> · Abyssal Audio LLC</footer>
+<script type="module">
+import { session, signInWith, emailLink, emailCode, config } from "/auth.js";
+const $ = (s) => document.querySelector(s);
+const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = "msg " + cls; };
+config().then((c) => { $("#grant").textContent = c.free_grant.toLocaleString("en-US"); }).catch(() => {});
+session().then((s) => { if (s) location.href = "/app.html"; }).catch((e) => say(e.message, "err"));
+$("#google").onclick = () => signInWith("google").catch((e) => say(e.message, "err"));
+$("#apple").onclick = () => signInWith("apple").catch((e) => say(e.message, "err"));
+$("#emailForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const email = $("#email").value.trim();
+  say("Sending…", "wait");
+  try {
+    await emailLink(email);
+    $("#sentTo").textContent = email; $("#emailForm").hidden = true; $("#codeForm").hidden = false; say("");
+    $("#code").focus();
+  } catch (e) { say(e.message, "err"); }
+};
+$("#codeForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  say("Checking…", "wait");
+  try { await emailCode($("#email").value.trim(), $("#code").value.trim()); location.href = "/app.html"; }
+  catch (e) { say(e.message, "err"); }
+};
+</script>
+</body>
+</html>
