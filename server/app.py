@@ -43,6 +43,10 @@ def create_app(services: Services) -> FastAPI:
     async def bad_request(_, e: ValueError):
         return JSONResponse({"detail": str(e)}, status_code=400)
 
+    @app.exception_handler(PermissionError)
+    async def gone(_, e: PermissionError):
+        return JSONResponse({"detail": "Please sign in again."}, status_code=401)
+
     @app.get("/api/config")
     def config():
         return dict(supabase_url=s.settings.supabase_url, supabase_anon_key=s.settings.supabase_anon_key,

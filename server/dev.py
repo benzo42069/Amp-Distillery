@@ -56,7 +56,8 @@ def main():
     if not secret_file.exists():
         secret_file.write_text(secrets.token_hex(32))
     os.environ.setdefault("LINK_SECRET", secret_file.read_text())
-    os.environ.setdefault("SUPABASE_JWT_SECRET", "dev-only-not-a-real-secret-0123456789")
+    if not os.environ.get("SUPABASE_URL"):  # never trust a repo secret next to a real project
+        os.environ.setdefault("SUPABASE_JWT_SECRET", "dev-only-not-a-real-secret-0123456789")
     import uvicorn
     from .app import build_from_env
     uvicorn.run(build_from_env(), host="127.0.0.1", port=a.port)

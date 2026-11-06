@@ -60,6 +60,8 @@ def ensure_profile(db, user_id: str, email: str | None) -> dict:
 
     Returns {profile, balance, granted_now, grant_note}."""
     with db.tx() as c:
+        if c.execute("select 1 from auth.users where id = %s", (user_id,)).fetchone() is None:
+            raise PermissionError("account no longer exists")
         c.execute("insert into profiles (user_id, email) values (%s, %s) on conflict (user_id) do nothing",
                   (user_id, email))
         prof = lock_profile(c, user_id)

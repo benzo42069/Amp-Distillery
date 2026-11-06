@@ -140,6 +140,12 @@ grant select (id, user_id, name, status, recipe, steps, teacher_count, credits_h
               progress, queued_at, started_at, last_progress_at, finished_at, error, best_esr, outputs, created_at)
     on public.runs to authenticated;
 revoke execute on function public.ledger_append_only() from public, anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+-- Supabase grants browser roles everything on new objects by default. Turn that off, so a table
+-- added later is closed until a migration opens it on purpose.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
 
 create policy "own profile" on public.profiles for select to authenticated
     using (user_id = (select auth.uid()));

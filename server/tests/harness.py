@@ -68,7 +68,7 @@ class Keys:
             def get_signing_key_from_jwt(self, token):
                 kid = jwt.get_unverified_header(token).get("kid")
                 if kid != keys.kid:
-                    raise jwt.PyJWKClientError("unknown key id")
+                    raise jwt.PyJWKClientError(f"Unable to find a signing key that matches: \"{kid}\"")
                 return jwt.PyJWK(json.loads(jwt.algorithms.ECAlgorithm.to_jwk(keys.private.public_key())),
                                  algorithm="ES256")
         return Static()

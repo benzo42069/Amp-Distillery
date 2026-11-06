@@ -6,6 +6,8 @@ are supported: the key set when the token says so, the secret only if one is con
 """
 from __future__ import annotations
 
+import uuid
+
 from dataclasses import dataclass
 
 import jwt
@@ -42,11 +44,19 @@ class Verifier:
             claims = jwt.decode(token, key, algorithms=algs, audience="authenticated",
                                 issuer=self.issuer, options={"require": ["exp", "sub", "aud"],
                                                              "verify_iss": self.issuer is not None})
+        except jwt.PyJWKClientError as e:
+            if "Unable to find a signing key" in str(e):
+                raise HTTPException(401, "Please sign in again.") from None
+            raise HTTPException(503, "Sign-in check is unavailable right now. Try again in a minute.") from None
         except jwt.PyJWTError as e:
             raise HTTPException(401, f"Please sign in again ({e}).") from None
         if claims.get("role") != "authenticated" or claims.get("is_anonymous"):
             raise HTTPException(401, "Please sign in.")
-        return User(id=claims["sub"], email=claims.get("email"), claims=claims)
+        try:
+            uid = str(uuid.UUID(str(claims["sub"])))
+        except ValueError:
+            raise HTTPException(401, "Please sign in.") from None
+        return User(id=uid, email=claims.get("email"), claims=claims)
 
 
 def bearer(request: Request) -> str:

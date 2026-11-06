@@ -56,7 +56,7 @@ def test_normalize_email():
 
 
 @pytest.mark.parametrize("case", ["none", "garbage", "expired", "wrong_aud", "wrong_iss", "unknown_key",
-                                  "hs256_without_secret", "anonymous", "service_role"])
+                                  "hs256_without_secret", "anonymous", "service_role", "not_uuid", "deleted_user"])
 def test_bad_tokens_are_refused(client, keys, make_user, case):
     uid, _ = make_user("t@example.com")
     now = int(time.time())
@@ -72,10 +72,19 @@ def test_bad_tokens_are_refused(client, keys, make_user, case):
                                            algorithm="HS256"),
         "anonymous": keys.token(uid, None, is_anonymous=True),
         "service_role": keys.token(uid, "t@example.com", role="service_role"),
+        "not_uuid": keys.token("not-a-uuid", "t@example.com"),
+        "deleted_user": keys.token("00000000-0000-4000-8000-000000000001", "t@example.com"),
     }
     t = tokens[case]
     r = client.get("/api/me", headers={"Authorization": f"Bearer {t}"} if t else {})
     assert r.status_code == 401
+
+
+def test_browser_roles_cannot_touch_sequences(dburi):
+    for role in ("anon", "authenticated"):
+        c = H.as_role(dburi, role, "00000000-0000-4000-8000-000000000002")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("select nextval('public.credit_ledger_id_seq')")
 
 
 def test_anon_key_reads_nothing(client, make_user, dburi):

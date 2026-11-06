@@ -23,7 +23,8 @@ uv pip install --python .venv/bin/python -r server/requirements-dev.txt
 ```
 
 `server.dev` starts an embedded Postgres in `runs/_server-dev/`. Sign-in needs a Supabase
-project: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting it.
+project: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting it. With no `SUPABASE_URL`
+it accepts tokens signed with a dev-only secret, for testing the API by hand.
 
 ## Set up Supabase (M2)
 
@@ -32,15 +33,19 @@ project: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting it.
 2. **Apply the schema.** Either run `supabase db push` with the Supabase CLI, or paste each file
    in `supabase/migrations/` into the SQL editor, in name order. The second file creates the
    private `uploads` and `outputs` buckets.
-3. **Auth → URL configuration.** Set the Site URL to `https://ampdistillery.com`. Add
-   `https://ampdistillery.com/app.html` to the redirect URLs, plus the local dev URL if you want it.
+3. **Auth → URL configuration.** Set the Site URL to `https://ampdistillery.com`. Add these
+   redirect URLs: `https://ampdistillery.com/app.html`, `https://www.ampdistillery.com/app.html`, and
+   `http://127.0.0.1:8780/app.html` for local work. If you later give Supabase Auth a custom domain,
+   the token issuer changes: set `SUPABASE_URL` to that domain too, or every sign-in is refused.
 4. **Auth → Providers.**
-   - *Email:* turn it on. Turn on "Confirm email". Leave password sign-in unused: the site only
-     sends links and codes.
+   - *Email:* turn it on. Turn on "Confirm email". Set **Email OTP length to 6**: the sign-in page
+     takes exactly 6 digits. Leave password sign-in unused: the site only sends links and codes.
    - *Google:* create an OAuth client in Google Cloud (type "Web application"). Its redirect URI
      is `https://<project>.supabase.co/auth/v1/callback`. Paste the client id and secret into
      Supabase.
-   - *Apple:* enter the Services ID as the client id, then the secret generated from the `.p8`
+   - *Apple:* in the Apple Developer console, on the Services ID, add the domain
+     `<project>.supabase.co` and the return URL `https://<project>.supabase.co/auth/v1/callback`.
+     In Supabase enter the Services ID as the client id, then the secret generated from the `.p8`
      key, Key ID and Team ID (hosting plan, section 2). **The secret expires every 6 months.**
 5. **Auth → Email templates → Magic Link.** Add the 6-digit code so it still works after a mail
    scanner uses up the link:
@@ -54,8 +59,9 @@ project: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting it.
    Do the same for the "Confirm signup" template, which is sent the first time.
 6. **Auth → SMTP.** Plug in the transactional sender (Resend or Postmark). Supabase's built-in
    mail is rate-limited and meant only for testing.
-7. **Identity linking.** Supabase links accounts that share a verified email automatically. Check
-   this is on, so one person doesn't end up with two balances.
+7. **Identity linking.** Supabase links sign-ins that share a verified email automatically (there
+   is no switch for it), so Google, Apple and email for the same address are one account with one
+   balance. "Hide my email" Apple addresses are different addresses, so they are separate accounts.
 
 ## Environment
 
