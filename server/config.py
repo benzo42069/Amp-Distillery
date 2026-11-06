@@ -47,6 +47,7 @@ class Settings:
     lemonsqueezy_test_mode: bool = field(default_factory=lambda: _env("LEMONSQUEEZY_TEST_MODE") == "1")
 
     # Development only: /dev/sign-in hands out tokens with no email check. Never with a real project.
+    rate_limits: bool = field(default_factory=lambda: _env("RATE_LIMITS", "1") == "1")
     dev_login: bool = field(default_factory=lambda: _env("DEV_LOGIN") == "1")
 
     def check(self) -> None:

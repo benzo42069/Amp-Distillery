@@ -158,6 +158,9 @@ def apply(db, packs: list[Pack], ev: Event, raw: dict, accept_test: bool) -> str
     pack = next((p for p in packs if p.available and p.variant_id == ev.variant_id), None)
     credits = pack.credits * ev.quantity if pack else None
     with db.tx() as c:
+        # One order at a time, so a purchase and its refund handled by two processes at once can't
+        # each miss the other (transaction-scoped, so it works through Supabase's pooler).
+        c.execute("select pg_advisory_xact_lock(hashtext(%s))", (f"order:{ev.order_id}",))
         uid = _valid_user(c, ev.user_id)
         # A stored event is a duplicate unless it was left to be retried.
         pay = c.execute(

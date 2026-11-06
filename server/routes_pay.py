@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 from fastapi import Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from . import credits as C
 from . import payments as P
@@ -40,6 +41,7 @@ def register(app, s, current_user) -> None:
 
     @app.post("/api/checkout")
     def checkout(body: dict, user: User = Depends(current_user)):
+        s.limit("checkout", user.id)
         pack = next((p for p in packs if p.key == body.get("pack")), None)
         if pack is None or not pack.available:
             raise ValueError("That pack isn't on sale.")
@@ -77,7 +79,8 @@ def register(app, s, current_user) -> None:
             ev = lp.parse(payload)
         except (ValueError, AttributeError, TypeError):
             raise HTTPException(400, "bad payload") from None
-        result = P.apply(s.db, packs, ev, payload, accept_test=st.lemonsqueezy_test_mode)
+        # Blocking database work runs in the thread pool, not on the event loop.
+        result = await run_in_threadpool(P.apply, s.db, packs, ev, payload, st.lemonsqueezy_test_mode)
         alert = "ALERT " if result.startswith(P.RETRY) else ""
         print(f"{alert}webhook {ev.event_key}: {result}", flush=True)
         return dict(ok=True, result=result)

@@ -65,3 +65,13 @@ button.ghost.apple::before { border-image: none; }
 .ledger-row .amt.pos { color: var(--accent); }
 .ledger-row .amt.neg { color: var(--muted); }
 @media (max-width: 760px) { .ledger-row { grid-template-columns: 1fr auto; } .ledger-row .when { grid-column: 1 / -1; } }
+
+/* legal pages and the account page */
+.legal-text { max-width: 760px; line-height: 1.6; }
+.legal-text h1 { margin: 0 0 4px; font-size: 26px; }
+.legal-text h2 { margin: 22px 0 6px; font-size: 17px; }
+.legal-text ul { padding-left: 20px; }
+.legal-text li { margin: 4px 0; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 12px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
