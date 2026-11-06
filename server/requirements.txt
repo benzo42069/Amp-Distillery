@@ -1,0 +1,9 @@
+# API server (python -m uvicorn server.app:app). numpy is for distill.validate's imports.
+fastapi>=0.115
+uvicorn>=0.30
+psycopg[binary]>=3.2
+psycopg_pool>=3.2
+pyjwt[crypto]>=2.9
+httpx>=0.27
+python-multipart>=0.0.9
+numpy>=1.26

@@ -1,0 +1,91 @@
+"""Local test setup: a real Postgres (pgserver), the Supabase shim plus our migrations, and
+session tokens signed with a test key, checked the same way as Supabase's published key set.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+import jwt
+import psycopg
+from cryptography.hazmat.primitives.asymmetric import ec
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = ROOT / "supabase" / "migrations"
+SHIM = Path(__file__).with_name("supabase_shim.sql")
+SUPABASE_URL = "https://test-project.supabase.co"
+PGDATA = Path(os.environ.get("TEST_PGDATA") or Path(tempfile.gettempdir()) / "amp-distillery-pg")
+
+_server = None
+
+
+def postgres_uri() -> str:
+    global _server
+    if _server is None:
+        import pgserver
+        _server = pgserver.get_server(str(PGDATA), cleanup_mode="stop")
+    return _server.get_uri()
+
+
+def fresh_database() -> str:
+    """A new empty database with the shim and every migration (except storage) applied."""
+    base = postgres_uri()
+    name = f"t_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(base, autocommit=True) as c:
+        c.execute(f'create database "{name}"')
+    uri = base.replace("/postgres?", f"/{name}?", 1)
+    with psycopg.connect(uri, autocommit=True) as c:
+        c.execute(SHIM.read_text())
+        for m in sorted(MIGRATIONS.glob("*.sql")):
+            if "storage" in m.name:  # needs Supabase's storage schema; buckets are made by hand locally
+                continue
+            c.execute(m.read_text())
+    return uri
+
+
+class Keys:
+    """An ES256 signing key, as a new Supabase project would use."""
+
+    def __init__(self):
+        self.private = ec.generate_private_key(ec.SECP256R1())
+        self.kid = uuid.uuid4().hex[:8]
+
+    def token(self, sub: str, email: str | None = None, **extra) -> str:
+        now = int(time.time())
+        claims = dict(sub=sub, email=email, aud="authenticated", role="authenticated",
+                      iss=f"{SUPABASE_URL}/auth/v1", iat=now, exp=now + 3600, is_anonymous=False)
+        claims.update(extra)
+        return jwt.encode(claims, self.private, algorithm="ES256", headers=dict(kid=self.kid))
+
+    def jwks_client(self):
+        keys = self
+
+        class Static:
+            def get_signing_key_from_jwt(self, token):
+                kid = jwt.get_unverified_header(token).get("kid")
+                if kid != keys.kid:
+                    raise jwt.PyJWKClientError("unknown key id")
+                return jwt.PyJWK(json.loads(jwt.algorithms.ECAlgorithm.to_jwk(keys.private.public_key())),
+                                 algorithm="ES256")
+        return Static()
+
+
+def add_auth_user(uri: str, email: str | None, confirmed: bool = True, anonymous: bool = False) -> str:
+    uid = str(uuid.uuid4())
+    with psycopg.connect(uri, autocommit=True) as c:
+        c.execute("insert into auth.users (id, email, email_confirmed_at, is_anonymous) "
+                  "values (%s, %s, case when %s then now() end, %s)", (uid, email, confirmed, anonymous))
+    return uid
+
+
+def as_role(uri: str, role: str, sub: str | None = None):
+    """A connection that behaves like PostgREST serving a request as `role` (and user `sub`)."""
+    c = psycopg.connect(uri, autocommit=True)
+    c.execute(f"set role {role}")
+    if sub:
+        c.execute("select set_config('request.jwt.claims', %s, false)", (json.dumps(dict(sub=sub, role=role)),))
+    return c
