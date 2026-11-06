@@ -231,3 +231,52 @@ def test_apple_secret():
     assert exp - claims["iat"] == 180 * 86400 < 15_777_000
     with pytest.raises(ValueError):
         make_secret("T", "K", "C", pem, days=200)
+
+
+# ---------- review fixes ----------
+
+def test_failed_run_files_are_deleted_with_the_account(client, services, user):
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="preview-a.wav", size=1)]).json()["uploads"]
+    client.put(ups["preview-a.wav"], content=b"RIFF")
+    worker(client, "done", run_id, token, ok=True, steps_done=2000, files=[])  # no .nam: the run fails
+    assert any(p.startswith(f"outputs/{uid}/") for p in stored_files(services))
+    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"}).status_code == 200
+    assert not any(uid in p for p in stored_files(services))
+
+
+def test_failed_run_leftovers_are_swept_after_a_day(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="preview-a.wav", size=1)]).json()["uploads"]
+    client.put(ups["preview-a.wav"], content=b"RIFF")
+    worker(client, "done", run_id, token, ok=False, error="boom")
+    assert O.sweep_outputs(services.db, services.storage) == 0
+    sql(dburi, "update runs set finished_at = now() - interval '25 hours' where id = %s", (run_id,))
+    assert O.sweep_outputs(services.db, services.storage) == 1
+    assert not any(p.startswith("outputs/") for p in stored_files(services))
+
+
+def test_delete_refused_while_a_run_is_starting(client, services, user, dburi):
+    uid, h = user
+    a, b = two_models(client, h)
+    client.post("/api/train", headers=h, json=blend("go", [a, b]))
+    dispatch(services)  # now 'starting', waiting for a GPU
+    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"})
+    assert r.status_code == 409
+
+
+def test_limiter_is_bounded_and_keys_ipv6_by_64():
+    from starlette.requests import Request
+    from server.ratelimit import client_ip
+    lim = Limiter({"x": (1, 1)}, max_keys=100)
+    for i in range(1000):
+        lim.hit("x", str(i))
+    assert len(lim.buckets) == 100
+
+    def req(ip):
+        return Request({"type": "http", "headers": [(b"cf-connecting-ip", ip.encode())], "client": ("127.0.0.1", 1)})
+    assert client_ip(req("2001:db8:1:2::1")) == client_ip(req("2001:db8:1:2:ffff::9")) == "2001:db8:1:2::/64"
+    assert client_ip(req("203.0.113.5")) == "203.0.113.5"
+    assert client_ip(req("::ffff:203.0.113.5")) == "203.0.113.5"

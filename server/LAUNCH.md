@@ -28,7 +28,12 @@ the setup steps.
       `/webhooks/lemonsqueezy` with `order_created` and `order_refunded`, `CREDIT_PACKS` filled in.
       Setup: `server/README.md`, "Set up Lemon Squeezy".
 - [ ] **DNS through Cloudflare**, proxied, with HTTPS forced. Rate limits key on `CF-Connecting-IP`,
-      so the API must only be reachable through Cloudflare.
+      which anyone can send, so **the API host must accept traffic from Cloudflare only**. Do one of
+      these:
+      - a Cloudflare Tunnel (`cloudflared`), with no public port on the host (simplest);
+      - Authenticated Origin Pulls (mTLS), with the host requiring Cloudflare's client certificate;
+      - a firewall allowing only Cloudflare's published IP ranges (cloudflare.com/ips).
+      Check by calling the host's own address directly: it must refuse.
 - [ ] **Secrets only in the API host's secret store.** That covers the service key, RunPod key,
       Lemon Squeezy key and signing secret, and the link secret. None of them go in the repo, the
       browser or the worker image.

@@ -52,8 +52,10 @@ def register(app, s, current_user) -> None:
     @app.delete("/api/account")
     def delete_account(body: dict, user: User = Depends(current_user)):
         s.limit("account", user.id)
-        want = (user.email or "DELETE").strip().lower()
-        if str(body.get("confirm") or "").strip().lower() != want:
+        # The page shows the profile email; the token's email is accepted too in case they differ.
+        prof = s.db.one("select email from profiles where user_id = %s", (user.id,))
+        wants = {e.strip().lower() for e in (user.email, prof["email"] if prof else None) if e} or {"delete"}
+        if str(body.get("confirm") or "").strip().lower() not in wants:
             raise ValueError("Type your email address to confirm." if user.email else "Type DELETE to confirm.")
         try:
             did = O.delete_account(s.db, s.storage, s.auth_admin, user.id)
@@ -61,8 +63,8 @@ def register(app, s, current_user) -> None:
             raise
         except Exception as e:
             print(f"ALERT account delete {user.id} failed: {e!r}", flush=True)
-            raise HTTPException(502, "Your files were deleted but the account couldn't be closed. "
-                                     "Try again in a minute, or email support.") from None
+            raise HTTPException(502, "Your account couldn't be fully deleted. Try again in a minute; "
+                                     "if it keeps failing, email support.") from None
         print(f"account deleted {user.id}: {did}", flush=True)
         return dict(ok=True)
 

@@ -46,8 +46,10 @@ def account(db, user_id: str) -> dict:
 
 
 def _output_paths(r: dict) -> list[str]:
-    prefix = r["output_path"] or R.output_prefix(r["user_id"], r["id"])
-    return [f"{prefix}/{n}" for n in (r["outputs"] or []) if isinstance(n, str)]
+    """Every output file a run may have: what it reported, and every name it was given a link for."""
+    prefix = R.output_prefix(r["user_id"], r["id"])
+    names = {n for n in (r["outputs"] or []) + (r["issued_outputs"] or []) if isinstance(n, str)}
+    return [f"{prefix}/{n}" for n in sorted(names)]
 
 
 def delete_account(db, storage, auth_admin, user_id: str) -> dict:
@@ -60,12 +62,17 @@ def delete_account(db, storage, auth_admin, user_id: str) -> dict:
         if c.execute("select 1 from runs where user_id = %s and status = any(%s) limit 1",
                      (user_id, list(R.ACTIVE))).fetchone():
             raise AccountBusy("A run is training. Stop it (or wait for it to finish) first.")
+        # Lock every queued or active run, then look again: the dispatcher may have moved one to
+        # 'starting' while we waited for its lock.
+        live = c.execute("select id, status from runs where user_id = %s and status = any(%s) for update",
+                         (user_id, ["queued", *R.ACTIVE])).fetchall()
+        if any(r["status"] in R.ACTIVE for r in live):
+            raise AccountBusy("A run is starting. Wait for it to finish (or stop it) first.")
         cancelled = 0
-        for r in c.execute("select id from runs where user_id = %s and status = 'queued' for update",
-                           (user_id,)).fetchall():
+        for r in live:
             cancelled += R._finish_failed(c, r["id"], ("queued",), None, status="cancelled")
         ups = c.execute("delete from uploads where user_id = %s returning storage_path", (user_id,)).fetchall()
-        outs = c.execute("select id, user_id, output_path, outputs from runs where user_id = %s", (user_id,)).fetchall()
+        outs = c.execute("select id, user_id, outputs, issued_outputs from runs where user_id = %s", (user_id,)).fetchall()
         c.execute("update profiles set storage_bytes = 0 where user_id = %s", (user_id,))
     upload_paths = [u["storage_path"] for u in ups]
     output_paths = [p for r in outs for p in _output_paths(r)]
@@ -113,9 +120,11 @@ def auth_admin_from_settings(settings, db):
 # ---------- retention ----------
 
 def sweep_outputs(db, storage, days: int = OUTPUT_DAYS) -> int:
-    """Delete outputs of runs that finished more than `days` ago. Returns how many runs."""
-    rows = db.all("select id, user_id, output_path, outputs from runs where status = 'done' "
-                  "and outputs_expired_at is null and finished_at < now() - make_interval(days => %s) "
+    """Delete outputs of runs that finished more than `days` ago, and the leftovers of failed or
+    cancelled runs after a day. Returns how many runs."""
+    rows = db.all("select id, user_id, outputs, issued_outputs from runs where outputs_expired_at is null and ("
+                  "(status = 'done' and finished_at < now() - make_interval(days => %s)) or "
+                  "(status in ('failed', 'cancelled') and finished_at < now() - interval '1 day')) "
                   "order by finished_at limit %s", (days, SWEEP_BATCH))
     done = 0
     for r in rows:
@@ -147,8 +156,8 @@ def sweep_orphans(db, storage, hours: int = ORPHAN_HOURS) -> int:
                           (gone["size"], r["user_id"]))
         try:
             storage.delete("uploads", [r["storage_path"]])
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"ALERT orphan sweep {r['id']}: {e!r}", flush=True)
     return len(rows)
 
 

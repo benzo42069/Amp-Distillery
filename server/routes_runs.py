@@ -399,19 +399,28 @@ class Loops:
         self.stopping.set()
         self.wake.set()
 
+    def _sweep(self) -> None:
+        from . import ops as O
+        try:
+            n, m = O.sweep_outputs(self.s.db, self.s.storage), O.sweep_orphans(self.s.db, self.s.storage)
+            if n or m:
+                print(f"sweep: {n} runs' outputs removed, {m} unfinished uploads removed", flush=True)
+        except Exception as e:
+            print(f"ALERT sweep failed: {e!r}", flush=True)
+
     def _run(self) -> None:
         import time
 
-        from . import ops as O
         last_watch = last_sweep = 0.0
+        sweeper = None
         while not self.stopping.is_set():
             self.last_beat = time.monotonic()
             try:
-                if time.monotonic() - last_sweep > self.sweep_every:
+                if time.monotonic() - last_sweep > self.sweep_every and not (sweeper and sweeper.is_alive()):
+                    # In its own thread: slow storage deletes mustn't hold up dispatch or the heartbeat.
                     last_sweep = time.monotonic()
-                    n, m = O.sweep_outputs(self.s.db, self.s.storage), O.sweep_orphans(self.s.db, self.s.storage)
-                    if n or m:
-                        print(f"sweep: {n} runs' outputs expired, {m} unfinished uploads removed", flush=True)
+                    sweeper = threading.Thread(target=self._sweep, daemon=True, name="sweeper")
+                    sweeper.start()
                 if time.monotonic() - last_watch > self.watchdog_every:
                     for line in R.watchdog_once(self.s.db, self.s.gpu):
                         print(f"watchdog: {line}", flush=True)

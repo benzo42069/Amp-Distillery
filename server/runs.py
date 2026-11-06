@@ -314,13 +314,17 @@ def worker_uploads(db, storage, run_id: str, token: str, body: dict) -> dict:
     with db.tx() as c:
         run = worker_run(c, run_id, token, ("training", "exporting"))
     prefix = output_prefix(run["user_id"], run_id)
-    out = {}
+    names = []
     for f in files:
         name = str((f or {}).get("name") or "")
         if not OUTPUT_RE.fullmatch(name) or int((f or {}).get("size") or 0) > 60 * 1024 * 1024:
             raise ValueError(f"not an allowed output: {name!r}")
-        out[name] = storage.upload_url("outputs", f"{prefix}/{name}")
-    return dict(uploads=out)
+        names.append(name)
+    # Recorded before any link is handed out, so deletion and the retention sweep find every file.
+    db.one("update runs set issued_outputs = (select coalesce(jsonb_agg(distinct x), '[]') from "
+           "jsonb_array_elements_text(issued_outputs || %s::jsonb) x) where id = %s returning id",
+           (json.dumps(names), run_id))
+    return dict(uploads={n: storage.upload_url("outputs", f"{prefix}/{n}") for n in names})
 
 
 def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
