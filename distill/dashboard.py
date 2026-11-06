@@ -120,14 +120,18 @@ MAX_SNAPSHOTS = 80
 _SNAP_CACHE: dict = {}  # path -> (mtime_ns, size, parsed snapshots)
 
 
-def snapshots(name: str, after: int) -> dict:
-    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt.
+def snapshots(name: str, after: int, live_after: int | None = None) -> dict:
+    """Waveform snapshots for the monitor. after=-1 also returns the target excerpt; live_after
+    adds the live frames (light readings between snapshots) newer than that step.
 
-    The monitor polls every 1.5 s; the file is only re-read and re-parsed when it changed."""
+    The monitor polls every second; the file is only re-read and re-parsed when it changed."""
     d = run_dir(name)
     out = dict(snaps=[])
     if after < 0:
         out["target"] = _read_json(d / "snapshot-target.json")
+    if live_after is not None:
+        live = _read_json(d / "live.json")
+        out["live"] = [f for f in live if isinstance(f, dict) and f.get("step", -1) > live_after] if isinstance(live, list) else []
     p = d / "snapshots.jsonl"
     try:
         st = p.stat()
@@ -273,7 +277,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/runs/") and path.endswith("/snapshots"):
                 q = parse_qs(urlparse(self.path).query)
                 after = int((q.get("after") or ["-1"])[0])
-                return self._json(snapshots(path[len("/api/runs/"):-len("/snapshots")], after))
+                live_after = int(q["live_after"][0]) if q.get("live_after") else None
+                return self._json(snapshots(path[len("/api/runs/"):-len("/snapshots")], after, live_after))
             if path.startswith("/api/runs/"):
                 return self._json(run_detail(path[len("/api/runs/"):]))
             if path.startswith("/files/"):

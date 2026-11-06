@@ -12,7 +12,7 @@ same app.js and monitor.js run here with a few HOSTED-only changes:
   POST /api/train                   queue a run (holds its credits)
   GET  /api/runs                    {runs, running}
   GET  /api/runs/{name}             {summary, recipe, report, progress, files, urls, log}
-  GET  /api/runs/{name}/snapshots   {snaps, target?}
+  GET  /api/runs/{name}/snapshots   {snaps, target?, live?}  (live frames newer than ?live_after=)
   POST /api/stop                    {run}: cancel a queued run, or stop a running one and keep the best
 
   POST /worker/start|progress|uploads|done   Bearer job token (distill/worker.py)
@@ -245,8 +245,8 @@ def register(app, s, current_user) -> None:
         return R.list_runs(db, user.id)
 
     @app.get("/api/runs/{name}/snapshots")
-    def run_snapshots(name: str, after: int = -1, user: User = Depends(current_user)):
-        return R.snapshots(db, user.id, name, after)
+    def run_snapshots(name: str, after: int = -1, live_after: int | None = None, user: User = Depends(current_user)):
+        return R.snapshots(db, user.id, name, after, live_after)
 
     @app.get("/api/runs/{name}")
     def run_detail(name: str, user: User = Depends(current_user)):

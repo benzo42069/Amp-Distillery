@@ -265,6 +265,7 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
         loss.backward()
         opt.step()
         sched.step()
+        snap.live_frame(model, step)
         stopping = step % 25 == 0 and stop_file.exists()
         if step % 25 == 0:
             elapsed = time.time() - t0
@@ -338,6 +339,14 @@ def snapshot_due(step: int) -> bool:
     """Whether to snapshot before training step `step` (1-based), i.e. at step - 1."""
     return (step - 1) in SNAPSHOT_EARLY or step % SNAPSHOT_EVERY == 0
 SNAPSHOT_LEN = 2048  # about 43 ms at 48 kHz: a few cycles of a low guitar note
+# Live frames: between history snapshots, a light output-only reading for the monitor's front
+# line, up to 4 a second. Each frame's own cost sets the gap to the next, so they never take more
+# than about LIVE_SHARE of training time (a slow GPU or CPU gets fewer). Decimated to 512 points;
+# the last few are kept in live.json (rewritten atomically), so the file never grows.
+LIVE_SECONDS = 0.25
+LIVE_SHARE = 0.05
+LIVE_DECIMATE = 4
+LIVE_KEEP = 24
 
 
 class Snapshots:
@@ -358,6 +367,9 @@ class Snapshots:
         self.mix = mix
         self.path = run_dir / "snapshots.jsonl"
         self.path.unlink(missing_ok=True)
+        self.live_path = run_dir / "live.json"
+        self.live_path.unlink(missing_ok=True)
+        self.live, self.next_live, self.live_t0 = [], 0.0, time.monotonic()
         r4 = lambda a: [round(float(v), 4) for v in a]
         info = dict(label=label, start=s, rate=RATE, input=r4(x[s:s + n]), target=r4(target[s:s + n]))
         # Mix runs also record each teacher on the excerpt, so the monitor can show how much
@@ -371,6 +383,28 @@ class Snapshots:
                 info["neurons"] = dict(array=[a for a, _ in layout], layer=[li for _, li in layout])
         (run_dir / "snapshot-target.json").write_text(json.dumps(info))
         self.target = target[s:s + n]
+        self.target_t = torch.from_numpy(np.ascontiguousarray(self.target, dtype=np.float32)).to(self.xin.device)
+
+    @torch.no_grad()
+    def live_frame(self, model, step):
+        """A light reading for the monitor's live front line (see LIVE_SECONDS and LIVE_SHARE)."""
+        if time.monotonic() < self.next_live:
+            return
+        _sync(self.xin.device)  # let queued training work finish, so the timing below is this frame's own
+        t0 = time.monotonic()
+        y = model(self.xin, self.mix)[0]
+        err = float(torch.mean((y - self.target_t) ** 2) / (torch.mean(self.target_t ** 2) + 1e-10))
+        y = y[::LIVE_DECIMATE].cpu().numpy()
+        cost = time.monotonic() - t0
+        self.next_live = t0 + max(LIVE_SECONDS, cost / LIVE_SHARE)
+        if not (np.isfinite(y).all() and math.isfinite(err)):
+            return
+        self.live.append(dict(step=step, t=round(t0 - self.live_t0, 3), esr=round(err, 6),
+                              y=[round(float(v), 4) for v in y]))
+        del self.live[:-LIVE_KEEP]
+        tmp = self.live_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.live))
+        tmp.replace(self.live_path)
 
     @torch.no_grad()
     def take(self, model, step):
@@ -393,6 +427,14 @@ class Snapshots:
         line = json.dumps(snap)
         with open(self.path, "a") as f:
             f.write(line + "\n")
+
+
+def _sync(device) -> None:
+    """Wait for work queued on a GPU (CUDA or Apple MPS); a no-op on the CPU."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    elif device.type == "mps":
+        torch.mps.synchronize()
 
 
 def write_progress(run_dir: Path, status: dict) -> None:

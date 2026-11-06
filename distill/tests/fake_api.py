@@ -92,6 +92,7 @@ class FakeApi:
                     p = body.get("progress") or {}
                     run["progress"].append(p)
                     run["snapshots"] = (run["snapshots"] + body.get("snapshots", []))[-80:]
+                    run.setdefault("live", []).extend(body.get("live", []))
                     if "target" in body:
                         run["target"] = body["target"]
                     stop = run["stop_at_step"] is not None and (p.get("step") or 0) >= run["stop_at_step"]
