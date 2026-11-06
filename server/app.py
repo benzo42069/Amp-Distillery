@@ -5,6 +5,7 @@
 Routes:
   GET  /api/config          public settings the browser needs (Supabase URL, anon key, packs)
   GET  /api/me              the signed-in user's profile and balance; pays the free grant
+  ...                       account, /healthz, rate limits, security headers: routes_ops.py
   ...                       uploads, runs, the worker protocol and the dashboard: routes_runs.py
   ...                       packs, checkout, the payment webhook, credit history: routes_pay.py
   /                         the website (server/web)
@@ -22,6 +23,9 @@ from .auth import User, Verifier, bearer
 from .config import Settings
 from .db import Db
 from .gpu import from_settings as gpu_from_settings
+from .ops import auth_admin_from_settings
+from .ratelimit import Limiter
+from .routes_ops import register as register_ops
 from .routes_pay import register as register_pay
 from .routes_runs import Loops, register as register_runs
 from .storage import from_settings as storage_from_settings
@@ -33,12 +37,19 @@ DASHBOARD_STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"
 class Services:
     """Everything a request handler needs; tests build one with fakes."""
 
-    def __init__(self, settings: Settings, db: Db, verifier: Verifier, storage=None, gpu=None):
+    def __init__(self, settings: Settings, db: Db, verifier: Verifier, storage=None, gpu=None, auth_admin=None):
         self.settings, self.db, self.verifier = settings, db, verifier
+        self.auth_admin = auth_admin if auth_admin is not None else auth_admin_from_settings(settings, db)
+        self.limiter = None  # made per app in create_app (server/ratelimit.py)
         self.storage = storage if storage is not None else storage_from_settings(settings)
         self.gpu = gpu if gpu is not None else gpu_from_settings(settings)
         self.loops = None
         self.payments = None  # the payment provider adapter, made on first use (routes_pay.py)
+
+    def limit(self, rule: str, key: str) -> None:
+        """Count one request against a per-user rate limit; 429 when over."""
+        if self.limiter is not None:
+            self.limiter.hit(rule, key)
 
     def kick(self) -> None:
         """Wake the dispatcher (a no-op when the background loops are off, as in tests)."""
@@ -50,6 +61,7 @@ def create_app(services: Services) -> FastAPI:
     app = FastAPI(title="The Amp Distillery", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = services
     s = services
+    s.limiter = Limiter() if s.settings.rate_limits else None
 
     def current_user(request: Request) -> User:
         return s.verifier.verify(bearer(request))
@@ -96,16 +108,9 @@ def create_app(services: Services) -> FastAPI:
                     granted_now=r["granted_now"], grant_note=r["grant_note"],
                     storage_bytes=p["storage_bytes"])
 
-    @app.get("/healthz")
-    def healthz():
-        try:
-            s.db.one("select 1")
-        except Exception:
-            raise HTTPException(503, "database unreachable") from None
-        return dict(ok=True)
-
     register_runs(app, s, current_user)
     register_pay(app, s, current_user)
+    register_ops(app, s, current_user)  # last, so its middleware runs first
 
     if s.settings.background:
         def start_loops():

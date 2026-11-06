@@ -35,6 +35,7 @@ NO_PROGRESS_S = 10 * 60
 LIMIT_SLACK_S = 5 * 60  # the worker stops itself at the limit; the watchdog acts after this
 SNAPSHOTS_KEPT = 80
 DEFAULT_RUN_S = 8 * 60  # until there are finished runs to average
+GPU_WAIT_S = 90  # typical wait for a GPU before training starts (started_at counts from training start)
 OUTPUT_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.nam|report\.json|student\.pt|preview-[A-Za-z0-9 _.\-]{1,80}\.wav)$")
 MAX_OUTPUT_FILES = 40
 
@@ -263,6 +264,11 @@ def worker_start(db, storage, run_id: str, token: str) -> dict:
     return dict(request=recipe, downloads=downloads)
 
 
+def _esr(v):
+    """A finite, sane error figure from the worker, or None."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e6 else None
+
+
 def _int(v) -> int:
     try:
         return int(v or 0)
@@ -278,7 +284,7 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
                                          "teachers", "rendered", "log") if k in progress}
     if isinstance(progress.get("log"), list):
         progress["log"] = progress["log"][-200:]
-    snaps = [s for s in (body.get("snapshots") or [])[-SNAPSHOTS_KEPT:] if isinstance(s, dict) and isinstance(s.get("step"), int)]
+    snaps = [s for s in (body.get("snapshots") or [])[-SNAPSHOTS_KEPT:] if isinstance(s, dict) and isinstance(s.get("step"), int) and 0 <= s["step"] <= 10_000_000]
     with db.tx() as c:
         run = worker_run(c, run_id, token, ("training", "exporting"))
         status = "exporting" if progress.get("phase") in ("exporting", "done") else run["status"]
@@ -286,7 +292,7 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
         c.execute("update runs set progress = %s, steps_done = greatest(steps_done, %s), last_progress_at = now(), "
                   "best_esr = coalesce(%s, best_esr), status = %s where id = %s and status in ('training', 'exporting')",
                   (json.dumps(progress), max(0, min(_int(progress.get("step")), run["steps"])),
-                   best if isinstance(best, (int, float)) and best == best and best != float("inf") else None,
+                   _esr(best),
                    status, run_id))
         if isinstance(body.get("target"), dict):
             c.execute("insert into run_snapshots (run_id, seq, data) values (%s, -1, %s) "
@@ -347,7 +353,7 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     steps_done = max(0, min(_int(body.get("steps_done") or run["steps_done"]), run["steps"]))
     best = body.get("best_val_esr")
     with db.tx() as c:
-        finish_done(c, run_id, steps_done, best if isinstance(best, (int, float)) else run["best_esr"], present, report)
+        finish_done(c, run_id, steps_done, _esr(best) if _esr(best) is not None else run["best_esr"], present, report)
     return dict(ok=True)
 
 
@@ -377,7 +383,7 @@ def queue_info(c) -> tuple[dict, float]:
                     "(select finished_at, started_at from runs where status = 'done' and started_at is not null "
                     "order by finished_at desc limit 20) x").fetchone()["s"]
     in_flight = c.execute("select count(*) as n from runs where status = any(%s)", (list(ACTIVE),)).fetchone()["n"]
-    return pos, float(avg or DEFAULT_RUN_S) / max(1, in_flight)
+    return pos, (float(avg or DEFAULT_RUN_S) + GPU_WAIT_S) / max(1, in_flight)
 
 
 def list_runs(db, user_id: str) -> dict:
@@ -413,7 +419,8 @@ def _status_text(r: dict, s: dict) -> str:
     if r["status"] == "cancelled":
         return "Cancelled before it started. Your credits were returned."
     if r["status"] == "done":
-        return f"Finished: {r['steps_done']:,} steps." + (" Stopped early; unused steps were refunded." if r["stop_requested"] else "")
+        return (f"Finished: {r['steps_done']:,} steps." + (" Stopped early; unused steps were refunded." if r["stop_requested"] else "")
+                + (" Its files were deleted 30 days after it finished." if r.get("outputs_expired_at") else ""))
     return ""
 
 

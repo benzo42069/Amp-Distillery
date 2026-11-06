@@ -70,7 +70,7 @@
     if (!bar) return;
     bar.classList.add("hosted");
     bar.append(h("span", { class: "who" },
-      h("span", { id: "who" }),
+      h("a", { id: "who", class: "ghost-link", href: "/account.html", title: "Your account" }),
       h("a", { class: "credits-pill", id: "credits", href: "/credits.html", title: "Buy credits" }, "…"),
       h("button", { class: "ghost", type: "button", onclick: async () => (await auth()).signOut() }, "Sign out")));
   }

@@ -120,6 +120,7 @@ def register(app, s, current_user) -> None:
     @app.post("/api/uploads")
     def add_upload(request: Request, file: UploadFile = File(...), kind: str = Form(...),
                    user: User = Depends(current_user)):
+        s.limit("upload", user.id)
         if kind not in UPLOAD_LIMIT:
             raise ValueError("kind must be 'teacher' or 'di'")
         name = Path(file.filename or "").name.strip()
@@ -155,9 +156,10 @@ def register(app, s, current_user) -> None:
             C.ensure_profile(db, user.id, user.email)
             upload_id = str(uuid.uuid4())
             path = f"{user.id}/{upload_id}{ext}"
+            stale_path = None
             with db.tx() as c:
                 prof = C.lock_profile(c, user.id)
-                same = c.execute("select id, validated, size, created_at < now() - interval '10 minutes' as stale "
+                same = c.execute("select id, validated, size, storage_path, created_at < now() - interval '10 minutes' as stale "
                                  "from uploads where user_id = %s and kind = %s and sha256 = %s",
                                  (user.id, kind, sha)).fetchone()
                 if same and same["validated"]:
@@ -166,6 +168,7 @@ def register(app, s, current_user) -> None:
                     raise ValueError(f"{name} is already being uploaded.")
                 if same:  # left over from an upload that never finished
                     c.execute("delete from uploads where id = %s", (same["id"],))
+                    stale_path = same["storage_path"]
                     prof["storage_bytes"] = max(0, prof["storage_bytes"] - same["size"])
                     c.execute("update profiles set storage_bytes = %s where user_id = %s",
                               (prof["storage_bytes"], user.id))
@@ -179,6 +182,11 @@ def register(app, s, current_user) -> None:
                           "duration_s, info) values (%s, %s, %s, %s, %s, %s, %s, false, %s, %s)",
                           (upload_id, user.id, kind, name, sha, n, path, duration, json.dumps(info)))
                 c.execute("update profiles set storage_bytes = storage_bytes + %s where user_id = %s", (n, user.id))
+            if stale_path:
+                try:
+                    storage.delete("uploads", [stale_path])
+                except Exception:
+                    pass  # the orphan sweep (ops.py) gets it later
             try:
                 storage.put("uploads", path, p.read_bytes(),
                             "application/json" if kind == "teacher" else "audio/wav")
@@ -226,6 +234,7 @@ def register(app, s, current_user) -> None:
 
     @app.post("/api/train")
     def train(body: dict, user: User = Depends(current_user)):
+        s.limit("train", user.id)
         C.ensure_profile(db, user.id, user.email)
         out = R.submit(db, user.id, body)
         s.kick()
@@ -376,6 +385,8 @@ class Loops:
         self.s, self.dispatch_every, self.watchdog_every = s, dispatch_every, watchdog_every
         self.wake, self.stopping = threading.Event(), threading.Event()
         self.thread: threading.Thread | None = None
+        self.last_beat: float | None = None  # time.monotonic() of the last loop pass, for /healthz
+        self.sweep_every = 3600.0
 
     def kick(self) -> None:
         self.wake.set()
@@ -390,9 +401,17 @@ class Loops:
 
     def _run(self) -> None:
         import time
-        last_watch = 0.0
+
+        from . import ops as O
+        last_watch = last_sweep = 0.0
         while not self.stopping.is_set():
+            self.last_beat = time.monotonic()
             try:
+                if time.monotonic() - last_sweep > self.sweep_every:
+                    last_sweep = time.monotonic()
+                    n, m = O.sweep_outputs(self.s.db, self.s.storage), O.sweep_orphans(self.s.db, self.s.storage)
+                    if n or m:
+                        print(f"sweep: {n} runs' outputs expired, {m} unfinished uploads removed", flush=True)
                 if time.monotonic() - last_watch > self.watchdog_every:
                     for line in R.watchdog_once(self.s.db, self.s.gpu):
                         print(f"watchdog: {line}", flush=True)

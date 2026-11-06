@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06090c">
+<title>Account · The Amp Distillery</title>
+<link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/app"><img src="/static/assets/brand-mark.svg" alt="" width="30" height="30"><span class="wordmark">The Amp Distillery</span></a>
+  <span class="who"><a class="ghost-link" href="/app">Back to your blends</a><a class="credits-pill" id="credits" href="/credits.html">…</a></span>
+</header>
+<main class="site">
+  <section class="panel">
+    <div class="panel-head"><h2>Your account</h2></div>
+    <dl class="facts" id="facts"><dt>Loading…</dt></dl>
+    <p class="explain">Uploads stay until you delete them (from the upload list on the dashboard). Finished
+      models and previews are kept for 30 days after a run ends, so download what you want to keep.
+      See the <a href="/privacy.html">privacy policy</a> for everything we store.</p>
+    <p><button type="button" class="ghost" id="signout">Sign out</button></p>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Delete your account</h2></div>
+    <p class="explain">This deletes your uploads, your runs and their files, and your sign-in. Queued runs
+      are cancelled. Unused credits are lost and can't be refunded after deletion, so ask about a refund
+      first if you have bought credits you haven't used. We keep payment records and the credit history
+      (without your account) because tax law requires it. This can't be undone.</p>
+    <div class="field">
+      <label for="confirm" id="confirm-label">Type your email address to confirm</label>
+      <input id="confirm" type="text" autocomplete="off" spellcheck="false">
+    </div>
+    <p><button type="button" class="ghost danger" id="delete" disabled>Delete my account</button></p>
+    <p class="msg" id="msg" role="status"></p>
+  </section>
+</main>
+<footer class="legal"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/refunds.html">Refunds</a> · Abyssal Audio LLC</footer>
+<script type="module">
+import { api, session, signOut } from "/auth.js";
+const $ = (s) => document.querySelector(s);
+const n = (v) => v.toLocaleString("en-US");
+const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = "msg " + cls; };
+const mb = (b) => `${(b / 1048576).toFixed(1)} MB`;
+
+async function boot() {
+  if (!(await session())) { location.href = "/#signin"; return; }
+  const a = await api("/api/account");
+  $("#credits").textContent = `${n(a.balance)} credits`;
+  const facts = $("#facts");
+  facts.replaceChildren();
+  const rows = [["Email", a.email || "(none)"], ["Joined", a.created_at ? new Date(a.created_at).toLocaleDateString() : "–"],
+                ["Credits", n(a.balance)], ["Uploads", `${n(a.uploads)} files, ${mb(a.storage_bytes)}`], ["Runs", n(a.runs)]];
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    facts.append(dt, dd);
+  }
+  const want = (a.email || "DELETE").trim().toLowerCase();
+  if (!a.email) $("#confirm-label").textContent = "Type DELETE to confirm";
+  $("#confirm").oninput = () => { $("#delete").disabled = $("#confirm").value.trim().toLowerCase() !== want; };
+  if (a.active_runs) say("A run is training. Stop it, or wait for it to finish, before deleting your account.", "wait");
+  $("#delete").onclick = async () => {
+    $("#delete").disabled = true;
+    say("Deleting…");
+    try {
+      await api("/api/account", { method: "DELETE", json: { confirm: $("#confirm").value } });
+      try { await signOut(); } catch (e) {}
+      location.href = "/?deleted=1";
+    } catch (e) { say(e.message, "err"); $("#delete").disabled = false; }
+  };
+  $("#signout").onclick = async () => { await signOut(); location.href = "/"; };
+}
+boot().catch((e) => say(e.message, "err"));
+</script>
+</body>
+</html>

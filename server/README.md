@@ -12,6 +12,10 @@ website and the API, and it is the only piece that holds the service keys.
 | `routes_runs.py` | Uploads, the dashboard API, `/worker/*`, local file links, `/app` and `/monitor` |
 | `storage.py` | Supabase Storage (private buckets, signed links), or files on disk for development |
 | `payments.py`, `routes_pay.py` | Credit packs, Lemon Squeezy checkout, the payment webhook, purchases and refunds in the ledger |
+| `ops.py`, `routes_ops.py` | Account page API and deletion, retention sweeps, `/healthz`, security headers |
+| `ratelimit.py` | In-memory rate limits per IP and per user |
+| `apple_secret.py` | Makes the Sign in with Apple client secret (renew every 6 months) |
+| `LAUNCH.md` | The launch checklist |
 | `gpu.py` | RunPod job submit/cancel, or the real worker in a thread for development |
 | `db.py` | Postgres pool, set up to work through Supabase's transaction pooler |
 | `web/` | Landing page and sign-in. `/app` is the dashboard from `distill/static` plus `web/hosted-boot.js` |
@@ -84,6 +88,7 @@ it accepts tokens signed with a dev-only secret, for testing the API by hand.
 | `PUBLIC_URL` | `https://ampdistillery.com`. Workers call `/worker/*` here |
 | `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID` | Secret. The Serverless endpoint running the worker image (`Dockerfile`) |
 | `MAX_IN_FLIGHT` | Runs on GPUs at once, across all users (default 10; match the endpoint's max workers) |
+| `RATE_LIMITS` | `1` (default) turns on the in-memory rate limits (`ratelimit.py`) |
 | `BACKGROUND_LOOPS` | `1` (default) runs the dispatcher and watchdog in the API process. Run one API process, or set `0` on all but one |
 
 The free grant checks `auth.users.email_confirmed_at` directly in the database, so it is paid
