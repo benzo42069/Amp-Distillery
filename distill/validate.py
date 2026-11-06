@@ -1,0 +1,175 @@
+"""Checks shared by the local dashboard and the hosted GPU worker.
+
+`build_recipe` turns a blend request (what the dashboard's Train button or the hosted
+API sends) into a recipe dict for `train.py`, rejecting anything out of range. The caller
+says how a teacher or input reference becomes a local file: the dashboard looks paths up
+in the library, the worker maps upload ids to files it downloaded.
+
+`check_nam` and `check_di` are the extra checks for files that came from strangers.
+"""
+from __future__ import annotations
+
+import json
+import re
+import struct
+from pathlib import Path
+from typing import Callable
+
+from .shaping import DEFAULT_CROSSOVERS, MAX_DRIVE_DB
+from .shares import MAX_TEACHERS
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
+LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
+N_BANDS = len(DEFAULT_CROSSOVERS) + 1  # Low / Mid / High
+STUDENTS = ("standard", "lite", "feather", "nano")
+MIN_STEPS, MAX_STEPS = 100, 200_000
+
+RATE = 48000
+MAX_NAM_BYTES = 5 * 1024 * 1024
+ARCHITECTURES = ("WaveNet", "LSTM", "SlimmableContainer")  # what the Rust renderer runs
+MAX_DI_BYTES = 50 * 1024 * 1024
+MAX_DI_SECONDS = 4 * 60
+
+
+def build_recipe(body: dict, teacher_path: Callable[[dict], str],
+                 input_path: Callable[[str, str], str] | None = None) -> dict:
+    """Validate a blend request and return the recipe.
+
+    teacher_path(entry) returns the local path for one teacher entry, or raises ValueError.
+    input_path(key, value) does the same for 'input' / 'validation_input'; None means the
+    request may not choose its own inputs."""
+    name = (body.get("name") or "").strip()
+    if not NAME_RE.match(name):
+        raise ValueError("Give the run a short name (letters, numbers, spaces, - _ .).")
+    teachers = body.get("teachers") or []
+    if not isinstance(teachers, list) or not teachers:
+        raise ValueError("Add at least one model.")
+    if len(teachers) > MAX_TEACHERS:
+        raise ValueError(f"A blend can use up to {MAX_TEACHERS} models.")
+    morph = body.get("mode") == "morph"
+    if morph and len(teachers) < 2:
+        raise ValueError("Morph needs at least two models.")
+    labels = set()
+    clean = []
+    for t in teachers:
+        if not isinstance(t, dict):
+            raise ValueError("Each model must be an object.")
+        label = str(t.get("label") or "").strip()
+        if not LABEL_RE.match(label) or label in labels:
+            raise ValueError(f"Each model needs a short unique label (letters, numbers, - _ .): {label!r}")
+        labels.add(label)
+        w = _number(t.get("weight", 1), "weight")
+        if not 0 <= w <= 1000:
+            raise ValueError("weights must be between 0 and 1000")
+        entry = dict(path=teacher_path(t), label=label, weight=w)
+        drive = _number(t.get("drive_db", 0), "drive_db")
+        if not -MAX_DRIVE_DB <= drive <= MAX_DRIVE_DB:
+            raise ValueError(f"Drive must be within ±{MAX_DRIVE_DB:g} dB.")
+        if drive:
+            entry["drive_db"] = drive
+        bands = t.get("band_weights")
+        if bands is not None:
+            if (not isinstance(bands, list) or len(bands) != N_BANDS
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1000
+                               for v in bands)):
+                raise ValueError(f"Tone bands need {N_BANDS} values between 0 and 1000.")
+            entry["band_weights"] = [float(v) for v in bands]
+        clean.append(entry)
+    if not morph and sum(t["weight"] for t in clean) <= 0:
+        raise ValueError("At least one weight must be above zero.")
+    if any("band_weights" in t for t in clean):
+        shares = [t.get("band_weights") or [t["weight"]] * N_BANDS for t in clean]
+        if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
+            raise ValueError("Every tone band needs at least one model above zero.")
+    steps = int(_number(body.get("steps", 12000), "steps"))
+    recipe = dict(name=name, mode="morph" if morph else "mix",
+                  student=body.get("student") if body.get("student") in STUDENTS else "standard",
+                  steps=min(max(steps, MIN_STEPS), MAX_STEPS),
+                  teachers=clean)
+    for key in ("input", "validation_input"):
+        v = str(body.get(key) or "").strip()
+        if v:
+            if input_path is None:
+                raise ValueError(f"'{key}' is not allowed here.")
+            recipe[key] = input_path(key, v)
+    if body.get("calibrate_input_dbu") not in (None, ""):
+        dbu = _number(body["calibrate_input_dbu"], "calibrate_input_dbu")
+        if not -40 <= dbu <= 40:
+            raise ValueError("calibrate_input_dbu must be between -40 and 40.")
+        recipe["calibrate_input_dbu"] = dbu
+    return recipe
+
+
+def _number(v, what: str) -> float:
+    if isinstance(v, bool):
+        raise ValueError(f"{what} must be a number")
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} must be a number") from None
+    if f != f or f in (float("inf"), float("-inf")):
+        raise ValueError(f"{what} must be a finite number")
+    return f
+
+
+def check_nam(path: str | Path) -> dict:
+    """Reject a .nam that is too big, not JSON of the right shape, or not something the
+    renderer runs at 48 kHz. Returns the parsed top level (without weights checked)."""
+    p = Path(path)
+    if p.stat().st_size > MAX_NAM_BYTES:
+        raise ValueError(f"{p.name} is larger than {MAX_NAM_BYTES // (1024 * 1024)} MB.")
+    try:
+        d = json.loads(p.read_bytes())
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError(f"{p.name} is not a valid .nam file (not JSON).") from None
+    if not isinstance(d, dict) or not isinstance(d.get("config"), dict):
+        raise ValueError(f"{p.name} is not a valid .nam file (no config).")
+    arch = d.get("architecture")
+    if arch not in ARCHITECTURES:
+        raise ValueError(f"{p.name}: architecture {arch!r} is not supported.")
+    if arch == "SlimmableContainer":
+        subs = d["config"].get("submodels")
+        if not isinstance(subs, list) or not subs or not all(
+                isinstance(s, dict) and isinstance(s.get("model"), dict)
+                and s["model"].get("architecture") in ("WaveNet", "LSTM") for s in subs):
+            raise ValueError(f"{p.name}: malformed SlimmableContainer.")
+    elif not isinstance(d.get("weights"), list):
+        raise ValueError(f"{p.name} has no weights.")
+    if d.get("sample_rate") not in (None, RATE):
+        raise ValueError(f"{p.name} is a {d.get('sample_rate')} Hz model; only 48 kHz models are supported.")
+    return d
+
+
+def check_di(path: str | Path) -> None:
+    """A DI (capture input) must be a 48 kHz mono WAV, at most 4 minutes and 50 MB."""
+    p = Path(path)
+    size = p.stat().st_size
+    if size > MAX_DI_BYTES:
+        raise ValueError(f"{p.name} is larger than {MAX_DI_BYTES // (1024 * 1024)} MB.")
+    with open(p, "rb") as f:
+        head = f.read(12)
+        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+            raise ValueError(f"{p.name} is not a WAV file.")
+        fmt, data_bytes = None, None
+        while True:
+            h = f.read(8)
+            if len(h) < 8:
+                break
+            cid, n = h[:4], struct.unpack("<I", h[4:])[0]
+            if cid == b"fmt ":
+                fmt = f.read(min(n, 64))
+                f.seek(n - len(fmt) + (n & 1), 1)
+            elif cid == b"data":
+                data_bytes = min(n, size)
+                break
+            else:
+                f.seek(n + (n & 1), 1)
+    if fmt is None or len(fmt) < 16 or data_bytes is None:
+        raise ValueError(f"{p.name} is missing its format or audio data.")
+    _, channels, rate, _, align, _ = struct.unpack("<HHIIHH", fmt[:16])
+    if channels != 1:
+        raise ValueError(f"{p.name} has {channels} channels; it must be mono.")
+    if rate != RATE:
+        raise ValueError(f"{p.name} is {rate} Hz; it must be 48 kHz.")
+    if align == 0 or data_bytes // align > MAX_DI_SECONDS * RATE:
+        raise ValueError(f"{p.name} is longer than {MAX_DI_SECONDS // 60} minutes.")

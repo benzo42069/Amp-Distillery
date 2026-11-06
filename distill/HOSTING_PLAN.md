@@ -156,9 +156,11 @@ is a later addition; at launch the user just resubmits for free.
   GitHub integration, so GitHub Actions isn't needed (check the build size limit, section 14).
 - **Credentials:** the worker gets only `run_id` and the one-time job token. On start it calls
   `POST /worker/start` with them and gets back the validated recipe and **fresh** signed download
-  links (teachers, DI) and upload links (outputs). Links are made at that moment, so they can't
-  expire while the job waits in RunPod's queue. The token works only for that run and only until
-  it ends. The worker never holds the Supabase key.
+  links (teachers, DI). Links are made at that moment, so they can't expire while the job waits in
+  RunPod's queue. Upload links for the outputs come from `POST /worker/uploads` once training
+  ends, so they can't expire during a long run either. The token works only for that run and only
+  until it ends. The worker never holds the Supabase key. The exact calls are in `DEPLOY.md`
+  (*Serverless worker*).
 - **One job:** call start → download into a scratch folder → build the recipe from **local paths
   only** → render teachers (cached on the worker's local disk by file hash, so a warm worker skips
   repeats) → train → export and verify the `.nam` against the renderer (as today) → upload `.nam`,
@@ -274,7 +276,7 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 |---|---|---|
 | **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set. **Done 2026-11-06** (section 17). The CUDA vs MPS check was dropped: every export is already verified against the renderer on the worker itself |
 | **M0b Paperwork (start day 0, runs alongside)** | Domain bought (ampdistillery.com); point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
-| **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model |
+| **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model. **Worker built and passing locally 2026-11-06** against a fake API (`python -m distill.tests.test_worker`, 4 real captures). Still to do: the same test on a RunPod endpoint once the API from M2/M3 is reachable, and time one export there |
 | **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing |
 | **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table |
 | **M4 Payments** | Products, API-created checkout, webhook, ledger rows, buy-credits page | A test purchase adds credits exactly once (replayed webhook does nothing); full and partial refunds remove the right amount |

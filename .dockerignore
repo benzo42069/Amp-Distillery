@@ -12,3 +12,4 @@ qualification/pinned-core/tests/
 **/__pycache__/
 **/*.pyc
 distill/ui-kit/*.png
+distill/tests/
