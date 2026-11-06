@@ -1,0 +1,430 @@
+"""The run queue and its state table (hosting plan, sections 4 and 5).
+
+Every status change is conditional (UPDATE ... WHERE status IN (...) RETURNING), and ledger
+rows are written only when that update returned a row, in the same transaction. So a late
+"done" from a worker after the watchdog failed the run changes nothing, and vice versa.
+
+    queued    -> cancelled  user cancels                          full release
+    queued    -> starting   dispatcher                            -
+    starting  -> queued     no RunPod job id after 2 minutes      - (resubmitted)
+    starting  -> failed     RunPod rejects it, or 15 minutes      full release
+    starting  -> training   worker calls /worker/start            -
+    training  -> exporting  worker reports the export phase       -
+    training/exporting -> done    finished or stopped by the user release + charge for steps done
+    training/exporting -> failed  crash, bad file, lost worker,   full release
+                                  watchdog, export check failed
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import uuid
+
+from distill import validate as V
+from distill.worker import time_limit
+
+from . import credits as C
+
+ACTIVE = ("starting", "training", "exporting")
+MAX_QUEUED_PER_USER = 2
+STUCK_NO_JOB_S = 120
+STUCK_STARTING_S = 15 * 60
+NO_PROGRESS_S = 10 * 60
+LIMIT_SLACK_S = 5 * 60  # the worker stops itself at the limit; the watchdog acts after this
+SNAPSHOTS_KEPT = 80
+DEFAULT_RUN_S = 8 * 60  # until there are finished runs to average
+OUTPUT_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.nam|report\.json|student\.pt|preview-[A-Za-z0-9 _.\-]{1,80}\.wav)$")
+MAX_OUTPUT_FILES = 40
+
+
+class NotFound(Exception):
+    """No such run for this user (HTTP 404)."""
+
+
+class Conflict(Exception):
+    """The request can't be done in the run's current state (HTTP 409)."""
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# ---------- user actions ----------
+
+def submit(db, user_id: str, body: dict) -> dict:
+    """Validate, hold the credits and queue the run, in one transaction."""
+    with db.tx() as c:
+        uploads = {str(r["id"]): r for r in c.execute(
+            "select id, kind, name, validated from uploads where user_id = %s", (user_id,)).fetchall()}
+
+        def upload_id(ref, kind):
+            u = uploads.get(str(ref or ""))
+            if u is None or u["kind"] != kind or not u["validated"]:
+                raise ValueError(f"Unknown {'model' if kind == 'teacher' else 'DI'}: {ref}")
+            return str(u["id"])
+
+        recipe = V.build_recipe(body, lambda t: upload_id(t.get("path") or t.get("file"), "teacher"),
+                                lambda key, v: upload_id(v, "di"))
+        recipe["steps"] = min(max(recipe["steps"], C.MIN_STEPS), C.MAX_STEPS)
+        for t in recipe["teachers"]:  # the worker request names files by upload id
+            t["file"] = t.pop("path")
+        cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
+
+        C.lock_profile(c, user_id)
+        bal = C.balance(c, user_id)
+        if bal < cost:
+            raise ValueError(f"This run needs {cost:,} credits and you have {max(bal, 0):,}. Buy more credits or "
+                             f"use fewer steps or models.")
+        counts = c.execute("select count(*) filter (where status = 'queued') as q, "
+                           "count(*) filter (where status = any(%s)) as a from runs where user_id = %s",
+                           (list(ACTIVE), user_id)).fetchone()
+        if counts["q"] >= MAX_QUEUED_PER_USER:
+            raise ValueError(f"You already have {counts['q']} runs waiting. Wait for one to start, or cancel one.")
+        if c.execute("select 1 from runs where user_id = %s and name = %s", (user_id, recipe["name"])).fetchone():
+            raise ValueError(f"A run called '{recipe['name']}' already exists. Pick another name.")
+        run_id = str(uuid.uuid4())
+        c.execute("insert into runs (id, user_id, name, recipe, steps, teacher_count, credits_held) "
+                  "values (%s, %s, %s, %s, %s, %s, %s)",
+                  (run_id, user_id, recipe["name"], json.dumps(recipe), recipe["steps"], len(recipe["teachers"]), cost))
+        C.add_entry(c, user_id, -cost, "hold", f"run:{run_id}:hold", run_id=run_id)
+        return dict(ok=True, id=run_id, name=recipe["name"], cost=cost, balance=bal - cost)
+
+
+def stop(db, user_id: str, name: str) -> dict:
+    """Queued: cancel and release now. Running: ask the worker to stop and keep the best model."""
+    with db.tx() as c:
+        run = c.execute("select id, status from runs where user_id = %s and name = %s for update",
+                        (user_id, name)).fetchone()
+        if run is None:
+            raise NotFound(name)
+        if run["status"] == "queued":
+            _finish_failed(c, run["id"], ("queued",), None, status="cancelled")
+            return dict(ok=True, cancelled=True)
+        if run["status"] in ACTIVE:
+            c.execute("update runs set stop_requested = true where id = %s", (run["id"],))
+            return dict(ok=True, stopping=True)
+        raise ValueError("That run is not training.")
+
+
+# ---------- finishing (shared by worker reports and the watchdog) ----------
+
+def _release(c, run: dict) -> None:
+    C.lock_profile(c, run["user_id"])
+    C.add_entry(c, run["user_id"], run["credits_held"], "release", f"run:{run['id']}:release", run_id=run["id"])
+
+
+def _finish_failed(c, run_id, from_states, error: str | None, internal: str | None = None,
+                   status: str = "failed") -> bool:
+    run = c.execute(
+        "update runs set status = %s, error = %s, internal_error = %s, finished_at = now(), job_token_hash = null "
+        "where id = %s and status = any(%s) returning id, user_id, credits_held",
+        (status, error, internal, run_id, list(from_states))).fetchone()
+    if run is None:
+        return False
+    _release(c, run)
+    c.execute("delete from run_snapshots where run_id = %s", (run_id,))
+    return True
+
+
+def finish_done(c, run_id, steps_done: int, best_esr, outputs: list[str], report: dict | None) -> bool:
+    steps_done = max(0, int(steps_done))
+    run = c.execute(
+        "update runs set status = 'done', steps_done = least(%s, steps), best_esr = %s, outputs = %s, report = %s, "
+        "finished_at = now(), job_token_hash = null, output_path = user_id::text || '/' || id::text "
+        "where id = %s and status in ('training', 'exporting') returning id, user_id, credits_held, steps, teacher_count",
+        (steps_done, best_esr, json.dumps(outputs), json.dumps(report) if report else None, run_id)).fetchone()
+    if run is None:
+        return False
+    _release(c, run)
+    charge = max(0, min(C.run_cost(min(steps_done, run["steps"]), run["teacher_count"]), run["credits_held"]))
+    C.add_entry(c, run["user_id"], -charge, "charge", f"run:{run_id}:charge", run_id=run_id,
+                note=f"{steps_done} steps, {run['teacher_count']} models")
+    c.execute("delete from run_snapshots where run_id = %s", (run_id,))
+    return True
+
+
+def output_prefix(user_id, run_id) -> str:
+    return f"{user_id}/{run_id}"
+
+
+# ---------- dispatcher and watchdog ----------
+
+def dispatch_once(db, gpu, max_in_flight: int) -> str | None:
+    """Start the oldest queued run whose owner has nothing running, if a worker slot is free."""
+    token = secrets.token_urlsafe(32)
+    with db.tx() as c:
+        busy = c.execute("select count(*) as n from runs where status = any(%s)", (list(ACTIVE),)).fetchone()["n"]
+        if busy >= max_in_flight:
+            return None
+        run = c.execute(
+            "select id from runs r where status = 'queued' and not exists "
+            "(select 1 from runs a where a.user_id = r.user_id and a.status = any(%s)) "
+            "order by queued_at limit 1 for update skip locked", (list(ACTIVE),)).fetchone()
+        if run is None:
+            return None
+        run_id = run["id"]
+        c.execute("update runs set status = 'starting', started_at = now(), job_token_hash = %s, runpod_job_id = null "
+                  "where id = %s", (token_hash(token), run_id))
+    try:
+        job_id = gpu.submit(str(run_id), token)
+    except Exception as e:
+        with db.tx() as c:
+            _finish_failed(c, run_id, ("starting",), "Our GPU service didn't accept the run. Your credits were "
+                           "returned; please try again.", internal=repr(e)[:500])
+        return str(run_id)
+    with db.tx() as c:
+        c.execute("update runs set runpod_job_id = %s where id = %s and job_token_hash = %s "
+                  "and status in ('starting', 'training')", (job_id, run_id, token_hash(token)))
+    return str(run_id)
+
+
+def watchdog_once(db, gpu) -> list[str]:
+    """Requeue, fail or cancel runs that went quiet. Returns what it did, for the logs."""
+    did = []
+    with db.tx() as c:
+        for r in c.execute("update runs set status = 'queued', job_token_hash = null, started_at = null "
+                           "where status = 'starting' and runpod_job_id is null "
+                           "and started_at < now() - make_interval(secs => %s) returning id",
+                           (STUCK_NO_JOB_S,)).fetchall():
+            did.append(f"requeued {r['id']} (no RunPod job)")
+    rows = db.all(
+        "select id, status, runpod_job_id, steps, teacher_count, started_at, last_progress_at, "
+        "extract(epoch from now() - started_at) as age, "
+        "extract(epoch from now() - coalesce(last_progress_at, started_at)) as quiet from runs "
+        "where status = any(%s)", (list(ACTIVE),))
+    for r in rows:
+        reason = None
+        if r["status"] == "starting" and r["age"] > STUCK_STARTING_S:
+            reason = "The run didn't start on a GPU in time."
+        elif r["status"] != "starting" and r["quiet"] > NO_PROGRESS_S:
+            reason = "We lost contact with the GPU running this."
+        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"]) + LIMIT_SLACK_S:
+            reason = "The run went over its time limit."
+        if reason is None:
+            continue
+        with db.tx() as c:
+            # Re-read under a lock: a progress post or status change since the scan above wins.
+            now = c.execute("select status, last_progress_at, started_at from runs where id = %s for update",
+                            (r["id"],)).fetchone()
+            if now is None or (now["status"], now["last_progress_at"], now["started_at"]) != \
+                    (r["status"], r["last_progress_at"], r["started_at"]):
+                continue
+            failed = _finish_failed(c, r["id"], (r["status"],), reason + " Your credits were returned.",
+                                    internal=f"watchdog: {reason}")
+        if failed:
+            did.append(f"failed {r['id']}: {reason}")
+            if r["runpod_job_id"]:
+                try:
+                    gpu.cancel(r["runpod_job_id"])
+                except Exception as e:
+                    did.append(f"cancel {r['runpod_job_id']} failed: {e!r}")
+    return did
+
+
+# ---------- worker calls ----------
+
+def worker_run(c, run_id: str, token: str, states=ACTIVE, lock: bool = False) -> dict:
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise PermissionError("bad run id") from None
+    row = c.execute("select * from runs where id = %s and job_token_hash = %s and status = any(%s)"
+                    + (" for update" if lock else ""), (run_id, token_hash(token), list(states))).fetchone()
+    if row is None:
+        raise PermissionError("unknown run or token")
+    return row
+
+
+def worker_start(db, storage, run_id: str, token: str) -> dict:
+    with db.tx() as c:
+        # A retry after a lost reply is fine while the run hasn't reported progress yet.
+        run = worker_run(c, run_id, token, ("starting", "training"), lock=True)
+        if run["status"] == "training" and run["steps_done"]:
+            raise PermissionError("already started")
+        if run["status"] == "starting":
+            # started_at counted from dispatch while waiting for a GPU; from here it is training time.
+            c.execute("update runs set status = 'training', started_at = now(), last_progress_at = now() "
+                      "where id = %s", (run_id,))
+        recipe = run["recipe"]
+        ids = [t["file"] for t in recipe["teachers"]] + [recipe[k] for k in ("input", "validation_input") if recipe.get(k)]
+        ups = {str(u["id"]): u for u in c.execute(
+            "select id, kind, storage_path from uploads where user_id = %s and id = any(%s::uuid[])",
+            (run["user_id"], ids)).fetchall()}
+    missing = [i for i in ids if i not in ups]
+    if missing:
+        with db.tx() as c:
+            _finish_failed(c, run_id, ("training",), "One of the files in this blend was deleted before it started. "
+                           "Your credits were returned.")
+        raise Conflict("file deleted")
+    downloads = {i: dict(url=storage.download_url("uploads", ups[i]["storage_path"], 3600),
+                         kind="nam" if ups[i]["kind"] == "teacher" else "wav") for i in ids}
+    return dict(request=recipe, downloads=downloads)
+
+
+def _int(v) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
+    progress = body.get("progress") or {}
+    if not isinstance(progress, dict):
+        raise ValueError("progress must be an object")
+    progress = {k: progress[k] for k in ("phase", "step", "steps", "elapsed", "eta", "loss", "best", "device",
+                                         "teachers", "rendered", "log") if k in progress}
+    if isinstance(progress.get("log"), list):
+        progress["log"] = progress["log"][-200:]
+    snaps = [s for s in (body.get("snapshots") or [])[-SNAPSHOTS_KEPT:] if isinstance(s, dict) and isinstance(s.get("step"), int)]
+    with db.tx() as c:
+        run = worker_run(c, run_id, token, ("training", "exporting"))
+        status = "exporting" if progress.get("phase") in ("exporting", "done") else run["status"]
+        best = progress.get("best")
+        c.execute("update runs set progress = %s, steps_done = greatest(steps_done, %s), last_progress_at = now(), "
+                  "best_esr = coalesce(%s, best_esr), status = %s where id = %s and status in ('training', 'exporting')",
+                  (json.dumps(progress), max(0, min(_int(progress.get("step")), run["steps"])),
+                   best if isinstance(best, (int, float)) and best == best and best != float("inf") else None,
+                   status, run_id))
+        if isinstance(body.get("target"), dict):
+            c.execute("insert into run_snapshots (run_id, seq, data) values (%s, -1, %s) "
+                      "on conflict (run_id, seq) do update set data = excluded.data", (run_id, json.dumps(body["target"])))
+        for s in snaps:
+            c.execute("insert into run_snapshots (run_id, seq, data) values (%s, %s, %s) on conflict do nothing",
+                      (run_id, s["step"], json.dumps(s)))
+        if snaps:
+            c.execute("delete from run_snapshots where run_id = %s and seq >= 0 and seq not in "
+                      "(select seq from run_snapshots where run_id = %s and seq >= 0 order by seq desc limit %s)",
+                      (run_id, run_id, SNAPSHOTS_KEPT))
+        return dict(stop_requested=bool(run["stop_requested"]))
+
+
+def worker_uploads(db, storage, run_id: str, token: str, body: dict) -> dict:
+    files = body.get("files") or []
+    if not isinstance(files, list) or len(files) > MAX_OUTPUT_FILES:
+        raise ValueError("too many files")
+    with db.tx() as c:
+        run = worker_run(c, run_id, token, ("training", "exporting"))
+    prefix = output_prefix(run["user_id"], run_id)
+    out = {}
+    for f in files:
+        name = str((f or {}).get("name") or "")
+        if not OUTPUT_RE.fullmatch(name) or int((f or {}).get("size") or 0) > 60 * 1024 * 1024:
+            raise ValueError(f"not an allowed output: {name!r}")
+        out[name] = storage.upload_url("outputs", f"{prefix}/{name}")
+    return dict(uploads=out)
+
+
+def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
+    with db.tx() as c:
+        run = worker_run(c, run_id, token, ("training", "exporting"))
+    if not body.get("ok"):
+        err = str(body.get("error") or "The run failed.")[:300].rstrip()
+        if not err.endswith((".", "!", "?")):
+            err += "."
+        internal = json.dumps({k: body.get(k) for k in ("internal_error", "log_tail", "timed_out")})[:20000]
+        with db.tx() as c:
+            _finish_failed(c, run_id, ("training", "exporting"), err + " Your credits were returned.", internal=internal)
+        return dict(ok=True)
+    prefix = output_prefix(run["user_id"], run_id)
+    names = [n for n in body.get("files") or [] if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
+    present = [n for n in names if storage.size("outputs", f"{prefix}/{n}")]
+    if not any(n.endswith(".nam") for n in present):
+        with db.tx() as c:
+            _finish_failed(c, run_id, ("training", "exporting"), "The finished model didn't arrive. Your credits "
+                           "were returned.", internal=f"uploads missing: {names}")
+        return dict(ok=True)
+    report = None
+    if "report.json" in present:
+        try:
+            full = json.loads(storage.get("outputs", f"{prefix}/report.json"))
+            report = {k: full.get(k) for k in ("best_mean_val_esr", "log", "mode", "student", "device")}
+            report["teachers"] = [{"label": t.get("label")} for t in full.get("teachers") or []]
+        except Exception:
+            report = None
+    steps_done = max(0, min(_int(body.get("steps_done") or run["steps_done"]), run["steps"]))
+    best = body.get("best_val_esr")
+    with db.tx() as c:
+        finish_done(c, run_id, steps_done, best if isinstance(best, (int, float)) else run["best_esr"], present, report)
+    return dict(ok=True)
+
+
+# ---------- what the dashboard shows ----------
+
+def _phase(r: dict) -> str:
+    if r["status"] == "training":
+        return (r["progress"] or {}).get("phase") or "training"
+    return r["status"]
+
+
+def summary(r: dict, position: int | None = None, wait_s: float | None = None) -> dict:
+    recipe = r["recipe"] or {}
+    best = r["best_esr"]
+    return dict(name=r["name"], id=str(r["id"]), status=r["status"], phase=_phase(r), live=r["status"] in ("queued",) + ACTIVE,
+                mode=recipe.get("mode"), teachers=[t.get("label") for t in recipe.get("teachers", [])],
+                best=best, steps=r["steps"], credits=r["credits_held"], stop_requested=r["stop_requested"],
+                queue_position=position, wait_s=wait_s, error=r["error"],
+                queued_at=r["queued_at"].isoformat() if r["queued_at"] else None)
+
+
+def queue_info(c) -> tuple[dict, float]:
+    """Position of every queued run, and the expected seconds per position."""
+    queued = c.execute("select id from runs where status = 'queued' order by queued_at").fetchall()
+    pos = {r["id"]: i + 1 for i, r in enumerate(queued)}
+    avg = c.execute("select avg(extract(epoch from finished_at - started_at)) as s from "
+                    "(select finished_at, started_at from runs where status = 'done' and started_at is not null "
+                    "order by finished_at desc limit 20) x").fetchone()["s"]
+    in_flight = c.execute("select count(*) as n from runs where status = any(%s)", (list(ACTIVE),)).fetchone()["n"]
+    return pos, float(avg or DEFAULT_RUN_S) / max(1, in_flight)
+
+
+def list_runs(db, user_id: str) -> dict:
+    with db.tx() as c:
+        rows = c.execute("select * from runs where user_id = %s order by queued_at desc limit 200", (user_id,)).fetchall()
+        pos, per = queue_info(c)
+    runs = [summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None) for r in rows]
+    running = next((r["name"] for r in rows if r["status"] in ACTIVE), None)
+    return dict(runs=runs, running=running)
+
+
+def detail(db, storage, user_id: str, name: str) -> dict:
+    with db.tx() as c:
+        r = c.execute("select * from runs where user_id = %s and name = %s", (user_id, name)).fetchone()
+        if r is None:
+            raise NotFound(name)
+        pos, per = queue_info(c)
+    s = summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None)
+    prefix = output_prefix(user_id, r["id"])
+    files = sorted(n for n in r["outputs"] if n.endswith((".nam", ".wav")))
+    urls = {n: storage.download_url("outputs", f"{prefix}/{n}", 3600, filename=n if n.endswith(".nam") else None)
+            for n in files} if r["status"] == "done" else {}
+    recipe = dict(r["recipe"])
+    return dict(summary=s, recipe=recipe, report=r["report"], progress=r["progress"], files=files, urls=urls,
+                log=_status_text(r, s))
+
+
+def _status_text(r: dict, s: dict) -> str:
+    if r["status"] == "queued":
+        return f"Waiting in the queue (position {s['queue_position']})."
+    if r["status"] == "failed":
+        return r["error"] or "This run failed."
+    if r["status"] == "cancelled":
+        return "Cancelled before it started. Your credits were returned."
+    if r["status"] == "done":
+        return f"Finished: {r['steps_done']:,} steps." + (" Stopped early; unused steps were refunded." if r["stop_requested"] else "")
+    return ""
+
+
+def snapshots(db, user_id: str, name: str, after: int) -> dict:
+    with db.tx() as c:
+        r = c.execute("select id from runs where user_id = %s and name = %s", (user_id, name)).fetchone()
+        if r is None:
+            raise NotFound(name)
+        rows = c.execute("select seq, data from run_snapshots where run_id = %s and (seq > %s or (seq = -1 and %s < 0)) "
+                         "order by seq", (r["id"], after, after)).fetchall()
+    out = dict(snaps=[x["data"] for x in rows if x["seq"] >= 0])
+    if after < 0:
+        out["target"] = next((x["data"] for x in rows if x["seq"] == -1), None)
+    return out

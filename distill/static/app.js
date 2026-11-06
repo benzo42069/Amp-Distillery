@@ -19,6 +19,10 @@ const COLORS = ["--t1", "--t2", "--t3", "--t4", "--t5", "--t6", "--t7", "--t8"].
 
 const S = { library: [], picked: [], runs: [], running: null, selected: null, detail: null, nameTouched: false };
 const MAX_MODELS = 8; // same cap as the server and train.py
+// The hosted site (server/routes_runs.py) serves this same page with hosted-boot.js. There,
+// runs queue on cloud GPUs and cost credits: 1 per step plus 1,000 per model.
+const HOSTED = !!window.DISTILL_HOSTED;
+const runCost = (steps, models) => Math.min(Math.max(steps, 100), 60000) + 1000 * models;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {
@@ -26,7 +30,7 @@ async function api(path, body) {
   };
   const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+  if (!r.ok) throw new Error(j.error || j.detail || `Request failed (${r.status})`);
   return j;
 }
 
@@ -89,7 +93,7 @@ function renderLibrary() {
   const words = q.split(/\s+/).filter(Boolean);
   const rows = S.library.filter((r) => {
     if (gear && r.gear_type !== gear) return false;
-    const hay = `${r.path} ${r.modeled_by || ""}`.toLowerCase();
+    const hay = `${HOSTED ? r.upload_name : r.path} ${r.modeled_by || ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   const groups = new Map();
@@ -121,7 +125,7 @@ function renderLibrary() {
         const on = pickedPaths.has(r.path);
         const full = !on && S.picked.length >= MAX_MODELS;
         box.append(el("button", {
-          type: "button", class: "model" + (on ? " picked" : "") + (full ? " full" : ""), title: `${r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
+          type: "button", class: "model" + (on ? " picked" : "") + (full ? " full" : ""), title: `${HOSTED ? r.upload_name : r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
           onclick: () => togglePick(r),
         }, el("span", { class: "nm" }, (() => { const b = split(r.file)[1]; return stem.length >= 4 && b.length > stem.length ? b.slice(stem.length) : b; })()),
            el("span", { class: "tag" }, [split(r.file)[0], r.gear_type === "amp_cab" ? "+cab" : ""].filter(Boolean).join(" ")), icon(on ? "check" : "add")));
@@ -132,6 +136,7 @@ function renderLibrary() {
   }
   if (!S.library.length) {
     list.append(el("div", { class: "empty" },
+      HOSTED ? "No models yet. Upload .nam captures you own above." :
       `No models yet. Put your .nam files in ${S.libraryFolder || "~/NAM"} (one folder per pack), then reload.`));
   } else if (!rows.length) list.append(el("div", { class: "empty" }, "No models match."));
   $("#libCount").textContent = `${rows.length} of ${S.library.length}`;
@@ -193,7 +198,7 @@ function renderBlend() {
     paintRange(slider);
     list.append(el("div", { class: "blend-row" },
       el("span", { class: "dot", style: `background:${color};color:${color}` }), label,
-      el("span", { class: "file", title: p.path }, p.path.split("/")[0]), slider, pct,
+      el("span", { class: "file", title: HOSTED ? p.file : p.path }, HOSTED ? p.file : p.path.split("/")[0]), slider, pct,
       el("button", { type: "button", class: "rm", "aria-label": `Remove ${p.label}`, onclick: () => togglePick(p) }, icon("remove"))));
   });
   renderBar();
@@ -222,8 +227,11 @@ function validate() {
   else if (S.picked.every((p) => p.weight === 0)) problem = "Turn at least one slider up.";
   else if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$/.test($("#runName").value.trim())) problem = "Give the run a name.";
   else if (S.runs.some((r) => r.name === $("#runName").value.trim())) problem = "That name is already used.";
-  else if (S.running) problem = `“${S.running}” is training. Train unlocks when it ends.`;
+  else if (S.running && !HOSTED) problem = `“${S.running}” is training. Train unlocks when it ends.`;
+  else if (HOSTED && S.runs.filter((r) => r.status === "queued").length >= 2) problem = "Two runs are already waiting. Train unlocks when one starts.";
+  else if (HOSTED && window.distillBalance && window.distillBalance() != null && window.distillBalance() < runCost(+$("#steps").value, S.picked.length)) problem = "Not enough credits for this run. Buy more, or use fewer steps or models.";
   $("#trainBtn").disabled = !S.picked.length || !!problem;
+  if (HOSTED) $("#trainBtn").textContent = S.picked.length ? `Train · ${runCost(+$("#steps").value, S.picked.length).toLocaleString("en-US")} credits` : "Train";
   // Waiting for another run is a normal state (amber), not an error (red).
   const waiting = !!problem && !!S.running && problem.startsWith("“");
   const nameBad = /name/.test(problem);
@@ -252,10 +260,11 @@ async function train() {
     calibrate_input_dbu: $("#calib").value.trim(),
   };
   try {
-    await api("/api/train", body);
+    const res = await api("/api/train", body);
     if (mon) mon.location.href = `/monitor?run=${encodeURIComponent(body.name)}`;
     const m = $("#trainMsg");
-    m.textContent = `Started “${body.name}”.`;
+    m.textContent = HOSTED ? `Queued “${body.name}”. ${res.cost.toLocaleString("en-US")} credits are held; unused steps come back.` : `Started “${body.name}”.`;
+    if (HOSTED && window.distillRefreshMe) window.distillRefreshMe();
     m.className = "msg ok";
     S.selected = body.name;
     S.nameTouched = false;
@@ -300,7 +309,7 @@ async function refreshRuns() {
       }, el("span", { class: "rn" }, r.name),
          el("span", { class: "rm2" }, el("span", { class: "amps", title: r.teachers.join(", ") }, amps),
            el("span", { class: "pill " + cls }, text)),
-         el("span", { class: "rbest" }, r.best != null ? `best ${fmtEsr(r.best)}` : r.live ? "starting…" : "no score"));
+         el("span", { class: "rbest" }, r.best != null ? `best ${fmtEsr(r.best)}` : r.phase === "queued" ? `#${r.queue_position || 1} in line` : r.live ? "starting…" : "no score"));
       list.append(btn);
       if (focused === r.name) btn.focus({ preventScroll: true });
     }
@@ -323,7 +332,7 @@ async function refreshDetail() {
   if (!S.selected) return;
   let d;
   try { d = await api(`/api/runs/${encodeURIComponent(S.selected)}`); } catch { return; }
-  const key = JSON.stringify([d.summary.phase, d.summary.live, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
+  const key = JSON.stringify([d.summary.phase, d.summary.live, d.summary.queue_position, d.summary.stop_requested, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
   if (key === lastDetailKey && S.detail && S.detail.summary.name === d.summary.name) return;
   lastDetailKey = key;
   const keepBlender = S.detail && S.detail.summary.name === d.summary.name ? captureBlender() : null;
@@ -342,15 +351,16 @@ function renderDetail(d, keepBlender) {
       el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${recipe.student || "standard"} · ${labels.join(", ")}`)));
   const btns = el("div", { class: "acts" });
   btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
-  if (s.live && p.phase === "training") {
+  if (s.live && p.phase === "training" && !s.stop_requested) {
     btns.append(el("button", { type: "button", class: "ghost", onclick: () => stop(false) }, icon("stop"), "Stop and keep best"));
   }
-  if (s.live) btns.append(el("button", { type: "button", class: "ghost danger", onclick: () => stop(true) }, icon("cancel"), "Cancel"));
+  // Hosted: only a queued run can be cancelled (its credits all come back); a running one stops.
+  if (s.live && (!HOSTED || s.status === "queued")) btns.append(el("button", { type: "button", class: "ghost danger", onclick: () => stop(true) }, icon("cancel"), "Cancel"));
   const nams = d.files.filter((f) => f.endsWith(".nam"));
-  const fileUrl = (f) => `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
+  const fileUrl = (f) => HOSTED ? (d.urls || {})[f] : `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
   // The point of the whole flow: when a run has a .nam, downloading it is the primary action.
   if (!s.live && nams.length) btns.prepend(el("a", { class: "primary", href: fileUrl(nams[0]), download: nams[0] }, icon("download"), `Download ${nams[0]}`));
-  if (!s.live) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, icon("folder"), "Show in Finder"));
+  if (!s.live && !HOSTED) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, icon("folder"), "Show in Finder"));
   head.append(btns);
   kids.push(head);
 
@@ -366,6 +376,13 @@ function renderDetail(d, keepBlender) {
       right = p.eta != null ? `about ${fmtMin(p.eta)} left` : "";
     } else if (p.phase === "exporting") {
       frac = 1; left = "Writing previews and .nam files…";
+    } else if (s.phase === "queued") {
+      left = `Waiting for a GPU: number ${s.queue_position || 1} in line` + (s.wait_s ? `, about ${fmtMin(s.wait_s)}` : "");
+      right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;
+    } else if (s.phase === "cancelled") {
+      left = "Cancelled before it started. Your credits were returned.";
+    } else if (HOSTED && s.phase === "failed") {
+      left = s.error || "This run failed. Your credits were returned.";
     } else if (s.phase === "failed") {
       left = "This run failed. See the log below.";
     } else if (s.phase === "stopped") {
@@ -401,7 +418,7 @@ function renderDetail(d, keepBlender) {
   // Listen
   const wavs = new Set(d.files.filter((f) => f.endsWith(".wav")));
   if (wavs.size) {
-    const url = (f) => `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
+    const url = fileUrl;
     const listen = el("div", { class: "listen" });
     if (wavs.has("preview-input.wav")) {
       listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed"), el("span")));
@@ -595,7 +612,7 @@ function blender(labels, keep) {
 }
 
 async function stop(force) {
-  if (force && !confirm("Cancel this run? Nothing will be saved.")) return;
+  if (force && !confirm(HOSTED ? "Cancel this run? It hasn't started, so all its credits come back." : "Cancel this run? Nothing will be saved.")) return;
   try { await api("/api/stop", { run: S.selected, force }); } catch (e) { alert(e.message); }
   lastDetailKey = "";
   refreshDetail();
@@ -641,12 +658,28 @@ async function boot() {
   } catch {}
   S.library = await api("/api/library");
   S.libraryFolder = (await api("/api/library-folder")).folder;
+  window.distillReloadLibrary = async () => {
+    S.library = await api("/api/library");
+    const have = new Set(S.library.map((r) => r.path));
+    S.picked = S.picked.filter((p) => have.has(p.path));
+    renderLibrary();
+    renderBlend();
+  };
+  if (HOSTED) {
+    $("#steps").addEventListener("change", validate);
+    addEventListener("distill:me", validate);
+  }
   $("#search").placeholder = "Search…"; // the count is in the header
   renderLibrary();
   await refreshRuns();
   setInterval(async () => {
     await refreshRuns();
-    if (S.selected && (S.running === S.selected || (S.detail && S.detail.summary.live))) refreshDetail();
+    if (S.selected && (S.running === S.selected || (S.detail && S.detail.summary.live))) {
+      const wasLive = S.detail && S.detail.summary.live;
+      await refreshDetail();
+      // A run just ended: its unused credits came back.
+      if (HOSTED && wasLive && S.detail && !S.detail.summary.live && window.distillRefreshMe) window.distillRefreshMe();
+    }
   }, 2500);
 }
 boot();

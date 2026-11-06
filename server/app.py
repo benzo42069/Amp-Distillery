@@ -5,6 +5,7 @@
 Routes:
   GET  /api/config          public settings the browser needs (Supabase URL, anon key, packs)
   GET  /api/me              the signed-in user's profile and balance; pays the free grant
+  ...                       uploads, runs, the worker protocol and the dashboard: routes_runs.py
   /                         the website (server/web)
 """
 from __future__ import annotations
@@ -19,6 +20,9 @@ from . import credits as C
 from .auth import User, Verifier, bearer
 from .config import Settings
 from .db import Db
+from .gpu import from_settings as gpu_from_settings
+from .routes_runs import Loops, register as register_runs
+from .storage import from_settings as storage_from_settings
 
 WEB = Path(__file__).resolve().parent / "web"
 DASHBOARD_STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"  # styles, fonts, art
@@ -27,8 +31,16 @@ DASHBOARD_STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"
 class Services:
     """Everything a request handler needs; tests build one with fakes."""
 
-    def __init__(self, settings: Settings, db: Db, verifier: Verifier):
+    def __init__(self, settings: Settings, db: Db, verifier: Verifier, storage=None, gpu=None):
         self.settings, self.db, self.verifier = settings, db, verifier
+        self.storage = storage if storage is not None else storage_from_settings(settings)
+        self.gpu = gpu if gpu is not None else gpu_from_settings(settings)
+        self.loops = None
+
+    def kick(self) -> None:
+        """Wake the dispatcher (a no-op when the background loops are off, as in tests)."""
+        if self.loops is not None:
+            self.loops.kick()
 
 
 def create_app(services: Services) -> FastAPI:
@@ -51,7 +63,26 @@ def create_app(services: Services) -> FastAPI:
     def config():
         return dict(supabase_url=s.settings.supabase_url, supabase_anon_key=s.settings.supabase_anon_key,
                     free_grant=C.FREE_GRANT, credits_per_teacher=C.CREDITS_PER_TEACHER,
-                    min_steps=C.MIN_STEPS, max_steps=C.MAX_STEPS)
+                    min_steps=C.MIN_STEPS, max_steps=C.MAX_STEPS, dev_login=s.settings.dev_login)
+
+    if s.settings.dev_login:
+        import time as _time
+        import uuid as _uuid
+
+        import jwt as _jwt
+
+        @app.post("/dev/sign-in")
+        def dev_sign_in(body: dict):
+            """Local development only (see Settings.check): a confirmed user and a 12-hour token."""
+            email = str(body.get("email") or "dev@localhost")[:200]
+            row = s.db.one("select id from auth.users where email = %s", (email,))
+            uid = str(row["id"]) if row else str(_uuid.uuid4())
+            if not row:
+                s.db.one("insert into auth.users (id, email, email_confirmed_at) values (%s, %s, now()) returning id",
+                         (uid, email))
+            token = _jwt.encode(dict(sub=uid, email=email, aud="authenticated", role="authenticated",
+                                     exp=int(_time.time()) + 12 * 3600), s.settings.supabase_jwt_secret, algorithm="HS256")
+            return dict(access_token=token, email=email)
 
     @app.get("/api/me")
     def me(user: User = Depends(current_user)):
@@ -69,6 +100,19 @@ def create_app(services: Services) -> FastAPI:
         except Exception:
             raise HTTPException(503, "database unreachable") from None
         return dict(ok=True)
+
+    register_runs(app, s, current_user)
+
+    if s.settings.background:
+        def start_loops():
+            s.loops = Loops(s)
+            s.loops.start()
+
+        def stop_loops():
+            if s.loops is not None:
+                s.loops.stop()
+        app.router.on_startup.append(start_loops)
+        app.router.on_shutdown.append(stop_loops)
 
     app.mount("/static", StaticFiles(directory=DASHBOARD_STATIC), name="static")
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

@@ -1,0 +1,494 @@
+"""M3: uploads, the run queue and its state table, the worker protocol, downloads.
+
+The GPU is a Recorder: tests play the worker's side of the protocol by hand, so every
+transition (and every late or replayed call) is checked. test_m3_e2e.py runs the real worker.
+"""
+import json
+import struct
+
+import numpy as np
+import psycopg
+import pytest
+
+from distill.audio import write_wav
+from server import credits as C
+from server import routes_runs
+from server import runs as R
+
+
+# ---------- helpers ----------
+
+def nam_bytes(name="Test Amp", seed=0) -> bytes:
+    return json.dumps(dict(version="0.5.4", architecture="WaveNet", config=dict(layers=[]),
+                           weights=[float(seed), 0.5], sample_rate=48000,
+                           metadata=dict(name=name, gear_type="amp", modeled_by="me"))).encode()
+
+
+def wav_bytes(tmp_path, seconds=1.0, channels=1, rate=48000, name="di.wav") -> bytes:
+    p = tmp_path / name
+    if channels == 1 and rate == 48000:
+        write_wav(p, np.zeros(int(48000 * seconds), np.float32))
+    else:
+        body = np.zeros(int(rate * seconds) * channels, "<i2").tobytes()
+        fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * 2 * channels, 2 * channels, 16)
+        p.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(body)) + b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt
+                      + b"data" + struct.pack("<I", len(body)) + body)
+    return p.read_bytes()
+
+
+def upload(client, h, name, data, kind="teacher"):
+    return client.post("/api/uploads", headers=h, data={"kind": kind}, files={"file": (name, data)})
+
+
+def two_models(client, h):
+    a = upload(client, h, "Amp A.nam", nam_bytes("A", 1)).json()["id"]
+    b = upload(client, h, "Amp B.nam", nam_bytes("B", 2)).json()["id"]
+    return a, b
+
+
+def blend(name, ids, steps=2000, **extra):
+    return dict(name=name, mode="mix", steps=steps,
+                teachers=[dict(path=i, label=f"m{n}", weight=50) for n, i in enumerate(ids)], **extra)
+
+
+def bal(dburi, uid):
+    with psycopg.connect(dburi) as c:
+        return c.execute("select coalesce(sum(amount), 0) from credit_ledger where user_id = %s", (uid,)).fetchone()[0]
+
+
+def sql(dburi, q, args=()):
+    with psycopg.connect(dburi, autocommit=True) as c:
+        cur = c.execute(q, args)
+        return cur.fetchall() if cur.description else None
+
+
+def run_row(dburi, run_id):
+    with psycopg.connect(dburi, row_factory=psycopg.rows.dict_row) as c:
+        return c.execute("select * from runs where id = %s", (run_id,)).fetchone()
+
+
+def dispatch(services):
+    return R.dispatch_once(services.db, services.gpu, services.settings.max_in_flight)
+
+
+def worker(client, path, run_id, token, **body):
+    return client.post(f"/worker/{path}", headers={"Authorization": f"Bearer {token}"}, json=dict(body, run_id=run_id))
+
+
+@pytest.fixture
+def user(client, make_user):
+    uid, h = make_user("player@example.com")
+    client.get("/api/me", headers=h)
+    return uid, h
+
+
+def started(client, services, user, name="first", steps=2000, ids=None):
+    """Upload two models, queue a run, dispatch it and make the worker's /start call."""
+    uid, h = user
+    ids = ids or two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend(name, ids, steps))
+    assert r.status_code == 200, r.text
+    run_id = r.json()["id"]
+    assert dispatch(services) == run_id
+    token = services.gpu.submitted[-1][1]
+    start = worker(client, "start", run_id, token)
+    assert start.status_code == 200, start.text
+    return run_id, token, start.json()
+
+
+# ---------- uploads ----------
+
+def test_upload_validates_and_lists(client, user, tmp_path):
+    uid, h = user
+    r = upload(client, h, "My Amp.nam", nam_bytes("My Amp"))
+    assert r.status_code == 200 and not r.json()["duplicate"]
+    lib = client.get("/api/library", headers=h).json()
+    assert len(lib) == 1 and lib[0]["path"] == r.json()["id"] and lib[0]["pack"] == "Your uploads"
+    assert lib[0]["file"] == "My Amp" and lib[0]["architecture"] == "WaveNet"
+    assert upload(client, h, "copy.nam", nam_bytes("My Amp")).json() == dict(ok=True, id=r.json()["id"], duplicate=True)
+    d = upload(client, h, "guitar.wav", wav_bytes(tmp_path, 2.0), kind="di").json()
+    sig = client.get("/api/signals", headers=h).json()
+    assert [x["id"] for x in sig["uploads"]] == [d["id"]] and abs(sig["uploads"][0]["duration_s"] - 2.0) < 0.01
+
+
+@pytest.mark.parametrize("name,data,kind,msg", [
+    ("bad.nam", b"not json", "teacher", "not a valid .nam"),
+    ("odd.nam", json.dumps(dict(architecture="Linear", config={}, weights=[])).encode(), "teacher", "not supported"),
+    ("rate.nam", json.dumps(dict(architecture="WaveNet", config={}, weights=[], sample_rate=44100)).encode(), "teacher", "48 kHz"),
+    ("big.nam", b"x" * (5 * 1024 * 1024 + 1), "teacher", "larger than"),
+    ("song.mp3", b"ID3", "teacher", "Choose a .nam"),
+    ("empty.nam", b"", "teacher", "empty"),
+    ("stereo.wav", "stereo", "di", "mono"),
+    ("44k.wav", "44k", "di", "48 kHz"),
+    ("junk.wav", b"RIFFxxxxWAVEjunk", "di", "missing"),
+])
+def test_bad_uploads_are_refused(client, user, tmp_path, name, data, kind, msg):
+    _, h = user
+    if data == "stereo":
+        data = wav_bytes(tmp_path, channels=2)
+    elif data == "44k":
+        data = wav_bytes(tmp_path, rate=44100)
+    r = upload(client, h, name, data, kind)
+    assert r.status_code == 400 and msg in r.json()["detail"], r.text
+    assert name in r.json()["detail"] or msg in ("Choose a .nam",)
+    assert client.get("/api/uploads", headers=h).json()["used_bytes"] == 0
+
+
+def test_quota_and_delete(client, user, dburi, monkeypatch):
+    uid, h = user
+    data = nam_bytes("A")
+    monkeypatch.setattr(routes_runs, "QUOTA_BYTES", len(data) * 2 + 10)
+    a = upload(client, h, "a.nam", nam_bytes("A")).json()["id"]
+    upload(client, h, "b.nam", nam_bytes("B"))
+    r = upload(client, h, "c.nam", nam_bytes("C"))
+    assert r.status_code == 400 and "storage" in r.json()["detail"]
+    assert client.delete(f"/api/uploads/{a}", headers=h).json() == dict(ok=True)
+    assert upload(client, h, "c.nam", nam_bytes("C")).status_code == 200
+    used = client.get("/api/uploads", headers=h).json()["used_bytes"]
+    assert used == sql(dburi, "select sum(size) from uploads where user_id = %s", (uid,))[0][0]
+
+
+def test_uploads_are_private(client, user, make_user):
+    _, h = user
+    a = upload(client, h, "mine.nam", nam_bytes()).json()["id"]
+    _, h2 = make_user("other@example.com")
+    assert client.get("/api/library", headers=h2).json() == []
+    assert client.delete(f"/api/uploads/{a}", headers=h2).status_code == 404
+    r = client.post("/api/train", headers=h2, json=blend("steal", [a]))
+    assert r.status_code == 400 and "Unknown model" in r.json()["detail"]
+
+
+def test_cannot_delete_a_file_a_queued_run_uses(client, user):
+    _, h = user
+    a, b = two_models(client, h)
+    client.post("/api/train", headers=h, json=blend("uses-a", [a, b]))
+    r = client.delete(f"/api/uploads/{a}", headers=h)
+    assert r.status_code == 409 and "uses-a" in r.json()["error"]
+
+
+# ---------- submitting ----------
+
+def test_submit_holds_credits_and_cancel_releases(client, user, dburi):
+    uid, h = user
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("held", [a, b], steps=12000)).json()
+    assert r["cost"] == 12000 + 2000 and r["balance"] == 34000 - 14000
+    assert client.get("/api/me", headers=h).json()["balance"] == 20000
+    runs = client.get("/api/runs", headers=h).json()
+    assert runs["runs"][0]["status"] == "queued" and runs["runs"][0]["queue_position"] == 1
+    assert client.post("/api/stop", headers=h, json={"run": "held", "force": True}).json()["cancelled"]
+    assert bal(dburi, uid) == 34000
+    assert client.post("/api/stop", headers=h, json={"run": "held"}).status_code == 400  # twice: nothing more
+    assert bal(dburi, uid) == 34000
+    kinds = [k for (k,) in sql(dburi, "select kind from credit_ledger where user_id = %s order by id", (uid,))]
+    assert kinds == ["free_grant", "hold", "release"]
+
+
+def test_submit_refusals(client, user, dburi, make_user):
+    uid, h = user
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("huge", [a, b], steps=200000))
+    assert r.status_code == 400 and "62,000 credits" in r.json()["detail"]  # clamped to 60,000 steps
+    assert client.post("/api/train", headers=h, json=blend("q1", [a])).status_code == 200
+    assert client.post("/api/train", headers=h, json=blend("q1", [a])).json()["detail"].startswith("A run called")
+    assert client.post("/api/train", headers=h, json=blend("q2", [a])).status_code == 200
+    r = client.post("/api/train", headers=h, json=blend("q3", [a]))
+    assert r.status_code == 400 and "already have 2 runs waiting" in r.json()["detail"]
+    for body in (blend("x", ["nope"]), blend("x", [a], input=a), dict(name="x", teachers=[])):
+        assert client.post("/api/train", headers=h, json=body).status_code == 400
+    assert bal(dburi, uid) == 34000 - 2 * 3000
+
+
+def test_parallel_submits_never_overspend(client, user, dburi):
+    import threading
+    uid, h = user
+    a, b = two_models(client, h)
+    sql(dburi, "update runs set status = 'done' where user_id = %s", (uid,))
+    out = []
+    # 34,000 credits; each run costs 12,000 + 2,000. At most two can be held at once.
+    ts = [threading.Thread(target=lambda i=i: out.append(
+        client.post("/api/train", headers=h, json=blend(f"p{i}", [a, b], steps=12000)).status_code)) for i in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert out.count(200) == 2 and bal(dburi, uid) == 34000 - 28000
+
+
+# ---------- dispatcher ----------
+
+def test_dispatch_one_per_user_and_cap(client, services, user, make_user):
+    uid, h = user
+    a, b = two_models(client, h)
+    r1 = client.post("/api/train", headers=h, json=blend("one", [a])).json()["id"]
+    client.post("/api/train", headers=h, json=blend("two", [a]))
+    _, h2 = make_user("second@example.com")
+    client.get("/api/me", headers=h2)
+    c = upload(client, h2, "c.nam", nam_bytes("C")).json()["id"]
+    r3 = client.post("/api/train", headers=h2, json=blend("three", [c])).json()["id"]
+    assert dispatch(services) == r1
+    services.settings.max_in_flight = 1
+    assert dispatch(services) is None  # every GPU slot is busy
+    services.settings.max_in_flight = 10
+    assert dispatch(services) == r3  # user 1's second run waits for their first
+    assert dispatch(services) is None
+    assert len(services.gpu.submitted) == 2
+    runs = client.get("/api/runs", headers=h).json()
+    assert runs["running"] == "one" and [r["status"] for r in runs["runs"]] == ["queued", "starting"]
+
+
+def test_gpu_refusal_fails_and_releases(client, services, user, dburi):
+    uid, h = user
+    a, _ = two_models(client, h)
+    services.gpu.fail = True
+    run_id = client.post("/api/train", headers=h, json=blend("nope", [a])).json()["id"]
+    dispatch(services)
+    row = run_row(dburi, run_id)
+    assert row["status"] == "failed" and "credits were returned" in row["error"] and "RunPod said no" in row["internal_error"]
+    assert bal(dburi, uid) == 34000
+    d = client.get("/api/runs/nope", headers=h).json()
+    assert "internal_error" not in json.dumps(d) and "RunPod said no" not in json.dumps(d)
+
+
+# ---------- the worker protocol ----------
+
+def test_full_run_charges_steps_done(client, services, user, dburi):
+    uid, h = user
+    run_id, token, start = started(client, services, user, steps=2000)
+    req = start["request"]
+    assert [t["file"] for t in req["teachers"]] == list(start["downloads"]) and req["steps"] == 2000
+    for i, link in start["downloads"].items():
+        got = client.get(link["url"])
+        assert got.status_code == 200 and json.loads(got.content)["architecture"] == "WaveNet" and link["kind"] == "nam"
+    again = worker(client, "start", run_id, token)  # a retry after a lost reply gets the same job
+    assert again.status_code == 200 and again.json()["request"] == req
+
+    p = worker(client, "progress", run_id, token, progress=dict(phase="training", step=900, steps=2000, best=0.02),
+               snapshots=[dict(step=s, esr=0.1) for s in range(100, 1000, 100)], target=dict(x=[1, 2]))
+    assert p.json() == dict(stop_requested=False)
+    assert worker(client, "start", run_id, token).status_code == 403  # not once training has begun
+    snaps = client.get("/api/runs/first/snapshots?after=-1", headers=h).json()
+    assert snaps["target"] == dict(x=[1, 2]) and [s["step"] for s in snaps["snaps"]][-1] == 900
+    assert [s["step"] for s in client.get("/api/runs/first/snapshots?after=500", headers=h).json()["snaps"]] == [600, 700, 800, 900]
+    detail = client.get("/api/runs/first", headers=h).json()
+    assert detail["summary"]["phase"] == "training" and detail["progress"]["step"] == 900
+
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=10), dict(name="report.json", size=10),
+                                                          dict(name="preview-blend-student.wav", size=10)]).json()["uploads"]
+    assert worker(client, "uploads", run_id, token, files=[dict(name="../../evil.nam", size=1)]).status_code == 400
+    assert client.put(ups["first.nam"], content=nam_bytes("out")).status_code == 200
+    assert client.put(ups["report.json"], content=json.dumps(dict(best_mean_val_esr=0.015, log=[dict(step=1500, val_esr=[0.015])],
+                                                                  teachers=[dict(label="m0", path="/secret/x")]))).status_code == 200
+    bad = ups["first.nam"].replace("first.nam", "other.nam")
+    assert client.put(bad, content=b"x").status_code == 403  # the signature covers the path
+
+    done = worker(client, "done", run_id, token, ok=True, steps_done=1500, best_val_esr=0.015,
+                  files=["first.nam", "report.json", "preview-blend-student.wav"])
+    assert done.status_code == 200
+    row = run_row(dburi, run_id)
+    assert row["status"] == "done" and row["steps_done"] == 1500 and row["job_token_hash"] is None
+    assert row["outputs"] == ["first.nam", "report.json"]  # the preview never arrived
+    assert bal(dburi, uid) == 34000 - (1500 + 2000)
+    assert sql(dburi, "select count(*) from run_snapshots where run_id = %s", (run_id,))[0][0] == 0
+    detail = client.get("/api/runs/first", headers=h).json()
+    assert detail["files"] == ["first.nam"] and "/secret/" not in json.dumps(detail)
+    assert detail["report"]["best_mean_val_esr"] == 0.015
+    got = client.get(detail["urls"]["first.nam"])
+    assert got.status_code == 200 and "attachment" in got.headers["content-disposition"]
+    # Replays change nothing: the token is gone.
+    assert worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam"]).status_code == 403
+    assert bal(dburi, uid) == 34000 - 3500
+
+
+def test_stop_keeps_best_and_refunds_the_rest(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=12000)
+    assert client.post("/api/stop", headers=h, json={"run": "first"}).json()["stopping"]
+    assert worker(client, "progress", run_id, token, progress=dict(phase="training", step=400)).json()["stop_requested"]
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=1)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    worker(client, "done", run_id, token, ok=True, stopped=True, steps_done=400, files=["first.nam"])
+    assert bal(dburi, uid) == 34000 - 2400
+    assert "Stopped early" in client.get("/api/runs/first", headers=h).json()["log"]
+
+
+def test_worker_failure_releases_everything(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    worker(client, "done", run_id, token, ok=False, error="One of the models could not be read.", log_tail="Traceback...")
+    row = run_row(dburi, run_id)
+    assert row["status"] == "failed" and row["error"].startswith("One of the models") and "Traceback" in row["internal_error"]
+    assert bal(dburi, uid) == 34000
+    assert "Traceback" not in json.dumps(client.get("/api/runs/first", headers=h).json())
+
+
+def test_done_without_the_model_fails(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam"])  # never uploaded
+    assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
+
+
+def test_bad_tokens_and_other_runs(client, services, user, make_user):
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    for rid, tok in ((run_id, "wrong"), ("not-a-uuid", token), ("00000000-0000-4000-8000-000000000000", token)):
+        assert worker(client, "progress", rid, tok, progress={}).status_code == 403
+    assert client.post("/worker/progress", json=dict(run_id=run_id)).status_code == 401
+    _, h2 = make_user("nosy@example.com")
+    assert client.get("/api/runs/first", headers=h2).status_code == 404
+    assert client.post("/api/stop", headers=h2, json={"run": "first"}).status_code == 404
+    assert client.get("/api/runs/first/snapshots", headers=h2).status_code == 404
+
+
+def test_deleted_file_before_start(client, services, user, dburi):
+    uid, h = user
+    a, b = two_models(client, h)
+    run_id = client.post("/api/train", headers=h, json=blend("gone", [a, b])).json()["id"]
+    dispatch(services)
+    token = services.gpu.submitted[-1][1]
+    sql(dburi, "delete from uploads where id = %s", (a,))  # e.g. account clean-up racing a run
+    assert worker(client, "start", run_id, token).status_code == 409
+    assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
+
+
+# ---------- watchdog ----------
+
+def test_watchdog_requeues_runs_with_no_job_id(client, services, user, dburi):
+    uid, h = user
+    a, _ = two_models(client, h)
+    run_id = client.post("/api/train", headers=h, json=blend("lost", [a])).json()["id"]
+    dispatch(services)
+    sql(dburi, "update runs set runpod_job_id = null, started_at = now() - interval '3 minutes' where id = %s", (run_id,))
+    assert any("requeued" in d for d in R.watchdog_once(services.db, services.gpu))
+    assert run_row(dburi, run_id)["status"] == "queued"
+    assert dispatch(services) == run_id and bal(dburi, uid) == 34000 - 3000
+
+
+@pytest.mark.parametrize("case", ["never_started", "went_quiet", "over_limit"])
+def test_watchdog_fails_and_releases(client, services, user, dburi, case):
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    if case == "never_started":
+        sql(dburi, "update runs set status = 'starting', started_at = now() - interval '16 minutes' where id = %s", (run_id,))
+    elif case == "went_quiet":
+        sql(dburi, "update runs set last_progress_at = now() - interval '11 minutes' where id = %s", (run_id,))
+    else:
+        sql(dburi, "update runs set started_at = now() - interval '30 minutes', last_progress_at = now() where id = %s", (run_id,))
+    did = R.watchdog_once(services.db, services.gpu)
+    assert any("failed" in d for d in did), did
+    assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
+    assert services.gpu.cancelled == ["job-1"]
+    # The worker turns up late: nothing changes.
+    assert worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam"]).status_code == 403
+    assert bal(dburi, uid) == 34000
+
+
+def test_watchdog_leaves_healthy_runs(client, services, user, dburi):
+    run_id, token, _ = started(client, services, user)
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=10))
+    assert R.watchdog_once(services.db, services.gpu) == []
+    assert run_row(dburi, run_id)["status"] == "training"
+
+
+# ---------- the ledger and pages ----------
+
+def test_ledger_matches_profile_math(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    worker(client, "done", run_id, token, ok=False, error="x")
+    rows = sql(dburi, "select kind, amount, idempotency_key from credit_ledger where user_id = %s order by id", (uid,))
+    assert [(k, a) for k, a, _ in rows] == [("free_grant", 34000), ("hold", -4000), ("release", 4000)]
+    assert all(key.startswith(("grant:", f"run:{run_id}:")) for _, _, key in rows)
+
+
+def test_hosted_pages(client):
+    for path in ("/app", "/app.html", "/monitor"):
+        r = client.get(path)
+        assert r.status_code == 200 and "hosted-boot.js" in r.text and "DISTILL_HOSTED" in r.text, path
+    assert client.get("/hosted-boot.js").status_code == 200
+    assert client.post("/api/export", json={}).status_code == 401
+
+
+def test_run_cost_matches_the_page():
+    assert C.run_cost(12000, 2) == 14000
+    js = (routes_runs.STATIC / "app.js").read_text()
+    assert "Math.min(Math.max(steps, 100), 60000) + 1000 * models" in js
+
+
+def test_dev_login_is_off_and_refused_with_a_real_project(client):
+    from server.config import Settings
+    assert client.post("/dev/sign-in", json={}).status_code in (404, 405)
+    assert client.get("/api/config").json()["dev_login"] is False
+    with pytest.raises(RuntimeError):
+        Settings(database_url="x", supabase_url="https://p.supabase.co", dev_login=True, storage="local",
+                 gpu="fake", link_secret="x").check()
+    with pytest.raises(RuntimeError):
+        Settings(database_url="x", supabase_jwt_secret="s", dev_login=True, storage="supabase", gpu="fake").check()
+
+
+# ---------- review fixes ----------
+
+def test_watchdog_time_limit_counts_from_training_start(client, services, user, dburi):
+    """Waiting for a GPU (cold start, image pull) must not use up the training time limit."""
+    uid, h = user
+    a, b = two_models(client, h)
+    run_id = client.post("/api/train", headers=h, json=blend("slow", [a, b], steps=100)).json()["id"]
+    dispatch(services)
+    token = services.gpu.submitted[-1][1]
+    # 8 minutes in 'starting' with a job id: under the 15 minutes allowed there.
+    sql(dburi, "update runs set started_at = now() - interval '8 minutes' where id = %s", (run_id,))
+    assert R.watchdog_once(services.db, services.gpu) == []
+    assert worker(client, "start", run_id, token).status_code == 200
+    row = run_row(dburi, run_id)
+    assert row["status"] == "training"
+    assert sql(dburi, "select now() - started_at < interval '1 minute' from runs where id = %s", (run_id,))[0][0]
+    # A Quick run that has been training 3 minutes after an 11 minute wait is healthy.
+    sql(dburi, "update runs set started_at = now() - interval '3 minutes' where id = %s", (run_id,))
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=50))
+    assert R.watchdog_once(services.db, services.gpu) == [] and services.gpu.cancelled == []
+
+
+def test_worker_numbers_are_clamped(client, services, user, dburi):
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    assert worker(client, "progress", run_id, token, progress=dict(phase="training", step=10**12)).status_code == 200
+    assert run_row(dburi, run_id)["steps_done"] == 2000
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=1)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    worker(client, "done", run_id, token, ok=True, steps_done=-100000, files=["first.nam"])
+    row = run_row(dburi, run_id)
+    assert row["status"] == "done" and row["steps_done"] == 0
+    assert bal(dburi, uid) == 34000 - 2000  # the per-model part only; never a credit
+
+
+def test_output_names_must_match_exactly(client, services, user):
+    run_id, token, _ = started(client, services, user)
+    assert worker(client, "uploads", run_id, token, files=[dict(name="report.json\n", size=1)]).status_code == 400
+
+
+def test_failure_messages_end_with_a_full_stop(client, services, user, dburi):
+    run_id, token, _ = started(client, services, user)
+    worker(client, "done", run_id, token, ok=False, error="boom")
+    assert run_row(dburi, run_id)["error"] == "boom. Your credits were returned."
+
+
+def test_unfinished_upload_does_not_block_the_file(client, user, dburi):
+    uid, h = user
+    data = nam_bytes("Stuck", 9)
+    first = upload(client, h, "Stuck.nam", data).json()["id"]
+    sql(dburi, "update uploads set validated = false, created_at = now() - interval '1 hour' where id = %s", (first,))
+    again = upload(client, h, "Stuck.nam", data).json()
+    assert again["duplicate"] is False and again["id"] != first
+    assert [t["id"] for t in client.get("/api/library", headers=h).json()] == [again["id"]]
+    used = sql(dburi, "select storage_bytes from profiles where user_id = %s", (uid,))[0][0]
+    assert used == len(data)
+    # One still in flight is reported, not handed back.
+    sql(dburi, "update uploads set validated = false, created_at = now() where id = %s", (again["id"],))
+    r = upload(client, h, "Stuck.nam", data)
+    assert r.status_code == 400 and "already being uploaded" in r.json()["detail"]
+
+
+def test_oversized_upload_refused_before_reading(client, user):
+    uid, h = user
+    r = client.post("/api/uploads", headers=dict(h, **{"content-length": str(200 * 1024 * 1024)}),
+                    content=b"x" * 10)
+    assert r.status_code == 413

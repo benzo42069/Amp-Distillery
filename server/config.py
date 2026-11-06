@@ -44,7 +44,12 @@ class Settings:
     packs: str = field(default_factory=lambda: _env("CREDIT_PACKS", "starter::50000:$5"))
     lemonsqueezy_test_mode: bool = field(default_factory=lambda: _env("LEMONSQUEEZY_TEST_MODE", "1") == "1")
 
+    # Development only: /dev/sign-in hands out tokens with no email check. Never with a real project.
+    dev_login: bool = field(default_factory=lambda: _env("DEV_LOGIN") == "1")
+
     def check(self) -> None:
+        if self.dev_login and (self.supabase_url or self.storage != "local" or self.gpu != "fake"):
+            raise RuntimeError("DEV_LOGIN is only for local development (no SUPABASE_URL, local storage, fake GPU)")
         if not self.database_url:
             raise RuntimeError("DATABASE_URL is not set")
         if not self.supabase_url and not self.supabase_jwt_secret:

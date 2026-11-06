@@ -277,8 +277,8 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 | **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set. **Done 2026-11-06** (section 17). The CUDA vs MPS check was dropped: every export is already verified against the renderer on the worker itself |
 | **M0b Paperwork (start day 0, runs alongside)** | Domain bought (ampdistillery.com); point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
 | **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model. **Worker built and passing locally 2026-11-06** against a fake API (`python -m distill.tests.test_worker`, 4 real captures). Still to do: the same test on a RunPod endpoint once the API from M2/M3 is reachable, and time one export there |
-| **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing |
-| **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table |
+| **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing. **Built and passing locally 2026-11-06** (`server/`, `supabase/migrations/`), against Postgres 16 with a stand-in for Supabase's auth schema. Still to do: create the Supabase project and providers (`server/README.md`) and repeat the check there |
+| **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table. **Built and passing locally 2026-11-06** (`server/tests/test_m3_runs.py`: every transition, late and replayed worker calls, parallel submits; `test_m3_e2e.py`: the real worker trains 2 real captures through the API). The hosted dashboard is the local one plus `hosted-boot.js`. Morph export is not offered yet |
 | **M4 Payments** | Products, API-created checkout, webhook, ledger rows, buy-credits page | A test purchase adds credits exactly once (replayed webhook does nothing); full and partial refunds remove the right amount |
 | **M5 Launch prep** | Landing page, Terms/Privacy, rate limits, monitoring, account deletion, Apple secret rotation reminder | Launch checklist below all ticked |
 
@@ -316,7 +316,7 @@ Claims the plan depends on that should be confirmed against current docs:
 
 - Several jobs per GPU (subprocess per job, async handler): about 1.9× runs per hour at 4 per GPU.
 - Queue priority for paid users or subscribers; a cap on the share of workers free credits can use.
-- More than one API instance (the `SKIP LOCKED` dispatcher already allows it).
+- More than one API instance. `SKIP LOCKED` stops two instances taking the same run, but the in-flight cap and the one-run-per-user rule are checked without a shared lock, so either run the dispatcher in one instance only or lock a single row (for example a `dispatcher` row) around each dispatch first.
 - A shared render cache across workers, only if local-disk hits prove too rare.
 - Automatic retry of runs lost to a preempted worker.
 - Subscriptions; monthly credit refills.
