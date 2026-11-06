@@ -1,8 +1,7 @@
 # The Amp Distillery: hosting plan
 
 How the local Distill dashboard becomes a public, paid web service. This is the plan to build
-against. The GPU numbers come from the RunPod benchmark of 2026-11-06 (section 17); the CUDA vs
-MPS check is still to do.
+against. The GPU numbers come from the benchmarks of 2026-11-06 (section 17).
 
 **Decisions so far:** public launch; users upload their own teachers (no bundled packs); credits
 paid through Lemon Squeezy under Abyssal Audio LLC; RunPod Serverless for GPUs; Supabase for
@@ -83,8 +82,9 @@ service key. Tested with the anon key, a signed-in user and a second account bef
 
 ## 4. Credits
 
-- **Price list (draft):** 1 credit per training step; 1,000 credits per teacher; Standard, Lite
-  and Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
+- **Price list:** 1 credit per training step; 1,000 credits per teacher; Standard, Lite and
+  Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
+  Kept as is after the benchmark, so GPU stays about 5% of the price (section 11).
 - **The locking rule:** every change to a user's balance starts with
   `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
   one user's balance changes, so two tabs can't both pass the balance check.
@@ -272,7 +272,7 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 
 | Milestone | Delivers | Done when |
 |---|---|---|
-| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set. **RunPod part done 2026-11-06** (section 17); the Mac comparison is still to run |
+| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set. **Done 2026-11-06** (section 17). The CUDA vs MPS check was dropped: every export is already verified against the renderer on the worker itself |
 | **M0b Paperwork (start day 0, runs alongside)** | Domain bought (ampdistillery.com); point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
 | **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model |
 | **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing |
@@ -322,10 +322,10 @@ Claims the plan depends on that should be confirmed against current docs:
 ## 16. Open questions
 
 Settled: library cap is 200 MB per user; Abyssal Audio LLC has a D-U-N-S number and an Apple
-Developer account (details to come before deploy); the domain is ampdistillery.com.
+Developer account (details to come before deploy); the domain is ampdistillery.com; pricing
+stays at $5 / 50,000 credits with a 34,000 free grant.
 
-- Pricing: GPU is about 5% of the price at $5 / 50,000 (section 11), so there's room to cut the
-  price or make the free grant bigger. What's the bigger pack?
+- What's the bigger pack?
 - Has Lemon Squeezy sent a Stripe Managed Payments migration notice?
 
 ## 17. Benchmark results (2026-11-06)
@@ -346,6 +346,21 @@ the Pod itself cost $0.29/hr.
 | 2 | 154 s | 19.0 | 46.9 | 1.5× | $0.012 |
 | 4 | 244 s | 10.3 | 58.9 | 1.9× | $0.010 |
 
-Not covered yet: the Mac (MPS) run for the CUDA parity check; real amp captures (synthetic
-teachers converge easily, so ESR here says little about quality); Lite and Feather students;
-more than 2 teachers; the A4000 and L4; Serverless cold-start time.
+Synthetic teachers converge easily, so the ESR above says little about quality. For that, the
+same benchmark ran on the Mac (Apple GPU) with **4 real captures** blended equally: Peavey 5150 +
+TS9, Ampeg SVT, ENGL Fireball 100 and REVV Generator 120. Alignment flipped the SVT and REVV
+polarity automatically.
+
+| run | steps/s | render (4 teachers) | train | total | best val ESR |
+|---|---|---|---|---|---|
+| Quick (2,000 steps) | 7.1 | 13 s | 281 s | 295 s | 0.074 |
+| Normal (12,000 steps) | 7.0 | 10 s | 1,704 s | 1,714 s | 0.032 |
+
+The Normal blend passed the renderer check and sounded right on listening. ESR was still falling
+slowly at 12,000 steps; Quick is clearly rougher. The Mac trains about 4× slower than the RTX
+4000 Ada but renders much faster (10 s for 4 teachers against 43 s for 2), so rendering is
+CPU-bound and the RunPod worker's CPU is the slow part. The 22 s per teacher used for time
+limits is therefore a safe upper estimate.
+
+Not covered yet: Lite and Feather students; more than 4 teachers; the A4000 and L4; Serverless
+cold-start time.
