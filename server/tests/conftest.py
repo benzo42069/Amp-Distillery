@@ -5,6 +5,7 @@ from server.app import Services, create_app
 from server.auth import Verifier
 from server.config import Settings
 from server.db import Db
+from server.gpu import Recorder
 
 from . import harness as H
 
@@ -25,7 +26,7 @@ def services(dburi, keys, tmp_path):
                         storage="local", local_storage_dir=str(tmp_path / "storage"), link_secret="test-secret",
                         gpu="fake", background=False, public_url="http://testserver")
     db = Db(dburi, max_size=20)
-    s = Services(settings, db, Verifier(H.SUPABASE_URL, jwks_client=keys.jwks_client()))
+    s = Services(settings, db, Verifier(H.SUPABASE_URL, jwks_client=keys.jwks_client()), gpu=Recorder())
     yield s
     db.close()
 

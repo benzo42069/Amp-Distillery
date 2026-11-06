@@ -17,9 +17,28 @@ export async function config() {
   return _config;
 }
 
+// Local development without a Supabase project (server.dev): sign in as dev@localhost.
+function devClient() {
+  const KEY = "distill-dev-session";
+  return { auth: {
+    async getSession() {
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+      if (!s) {
+        const r = await fetch("/dev/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        s = await r.json();
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
+      }
+      return { data: { session: s } };
+    },
+    async signOut() { try { localStorage.removeItem(KEY); } catch (e) {} return {}; },
+  } };
+}
+
 export async function supa() {
   if (_client) return _client;
   const c = await config();
+  if (c.dev_login) return (_client = devClient());
   if (!c.supabase_url || !c.supabase_anon_key) throw new Error("Sign-in isn't set up on this server yet.");
   if (!window.supabase) await loadScript(SUPABASE_JS);
   _client = window.supabase.createClient(c.supabase_url, c.supabase_anon_key, {

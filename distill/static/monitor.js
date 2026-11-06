@@ -1011,7 +1011,7 @@ function backToDashboard() {
     window.opener.focus();
     window.close();
   }
-  if (!window.closed) location.href = "/";
+  if (!window.closed) location.href = window.DISTILL_HOSTED ? "/app" : "/";
 }
 $("backBtn").addEventListener("click", backToDashboard);
 

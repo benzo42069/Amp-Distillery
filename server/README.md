@@ -8,8 +8,12 @@ website and the API, and it is the only piece that holds the service keys.
 | `app.py` | The app, the sign-in check, `/api/me`, and the website |
 | `auth.py` | Checks Supabase session tokens, using the published key set or the legacy secret |
 | `credits.py` | Profiles, the free grant and the append-only credit ledger |
+| `runs.py` | The run queue: submit with a credit hold, dispatcher, watchdog, the worker protocol, charges |
+| `routes_runs.py` | Uploads, the dashboard API, `/worker/*`, local file links, `/app` and `/monitor` |
+| `storage.py` | Supabase Storage (private buckets, signed links), or files on disk for development |
+| `gpu.py` | RunPod job submit/cancel, or the real worker in a thread for development |
 | `db.py` | Postgres pool, set up to work through Supabase's transaction pooler |
-| `web/` | Landing page, sign-in and the signed-in app. Styles and art come from `distill/static` |
+| `web/` | Landing page and sign-in. `/app` is the dashboard from `distill/static` plus `web/hosted-boot.js` |
 | `dev.py` | The whole site on this computer, with no cloud accounts |
 | `../supabase/migrations/` | The database schema, with RLS turned on for every table |
 | `tests/` | Tests against a real local Postgres, using a small stand-in for Supabase's auth schema |
@@ -20,7 +24,12 @@ website and the API, and it is the only piece that holds the service keys.
 uv pip install --python .venv/bin/python -r server/requirements-dev.txt
 .venv/bin/python -m pytest server/tests          # all tests
 .venv/bin/python -m server.dev                   # http://127.0.0.1:8780
+DISTILL_E2E=1 .venv/bin/python -m pytest server/tests/test_m3_e2e.py -s   # real worker, ~1 minute
 ```
+
+With no `SUPABASE_URL`, `server.dev` signs you in as `dev@localhost` (no email needed), stores
+files in `runs/_server-dev/storage` and trains on this computer with the real worker. The server
+refuses to start with that dev sign-in if it has a real Supabase project, cloud storage or RunPod.
 
 `server.dev` starts an embedded Postgres in `runs/_server-dev/`. Sign-in needs a Supabase
 project: set `SUPABASE_URL` and `SUPABASE_ANON_KEY` before starting it. With no `SUPABASE_URL`
@@ -71,7 +80,10 @@ it accepts tokens signed with a dev-only secret, for testing the API by hand.
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Public; sent to the browser |
 | `SUPABASE_SERVICE_KEY` | Secret. Used for storage and deleting users |
 | `SUPABASE_JWT_SECRET` | Only for projects still on the legacy HS256 tokens. Leave it unset otherwise |
-| `PUBLIC_URL` | `https://ampdistillery.com` |
+| `PUBLIC_URL` | `https://ampdistillery.com`. Workers call `/worker/*` here |
+| `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID` | Secret. The Serverless endpoint running the worker image (`Dockerfile`) |
+| `MAX_IN_FLIGHT` | Runs on GPUs at once, across all users (default 10; match the endpoint's max workers) |
+| `BACKGROUND_LOOPS` | `1` (default) runs the dispatcher and watchdog in the API process. Run one API process, or set `0` on all but one |
 
 The free grant checks `auth.users.email_confirmed_at` directly in the database, so it is paid
 only to verified emails. It also records a hash of the normalised email in `free_grants`, so
