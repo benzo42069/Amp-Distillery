@@ -1,7 +1,8 @@
 # The Amp Distillery: hosting plan
 
 How the local Distill dashboard becomes a public, paid web service. This is the plan to build
-against; the numbers marked *(benchmark)* get filled in from the RunPod GPU test.
+against. The GPU numbers come from the RunPod benchmark of 2026-11-06 (section 17); the CUDA vs
+MPS check is still to do.
 
 **Decisions so far:** public launch; users upload their own teachers (no bundled packs); credits
 paid through Lemon Squeezy under Abyssal Audio LLC; RunPod Serverless for GPUs; Supabase for
@@ -140,9 +141,12 @@ is a later addition; at launch the user just resubmits for free.
     the watchdog.
 - **Watchdog:** a run with no progress post for 10 minutes, or past its hard time limit, is
   cancelled on RunPod, marked `failed` (conditional update) and released.
-- **Time limits line up:** steps are capped at 100–60,000 *(benchmark: adjust)*; the hard time
-  limit per run is set from steps × measured seconds per step plus render time, with headroom;
-  the RunPod endpoint execution timeout is set a little above the largest hard limit.
+- **Time limits line up:** steps are capped at 100–60,000. At the measured ~28 steps/s, 60,000
+  steps train in about 36 minutes, plus about 22 s of render per teacher (~3 minutes for 8). The
+  hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
+  (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
+  65 minutes. If a slower GPU type is ticked (the A4000 wasn't measured), lower the 28 to its
+  speed first.
 
 ## 6. GPU worker
 
@@ -165,8 +169,10 @@ is a later addition; at launch the user just resubmits for free.
   per run (the monitor's `MAX_SNAPSHOTS`), about 2 MB, so the browser polls the API exactly as the
   dashboard polls today. The reply carries `stop_requested`.
 - **One job per worker at launch.** Several per GPU needs a subprocess per job (thread settings
-  and torch seeds are per process, as `bench --parallel` does) and an async handler. Add it after
-  launch if the benchmark shows a clear gain *(benchmark)*.
+  and torch seeds are per process, as `bench --parallel` does) and an async handler. The benchmark
+  shows a real but partial gain: 2 at once gives 1.5× the runs per hour, 4 at once 1.9×, which
+  roughly halves GPU cost per run. GPU cost is already small next to the price (section 11), so
+  this is about serving more users per worker, not margin. It stays after launch.
 - **Validation:** one shared validator used by the API on submit and by the worker on start:
   labels, weights, bands, steps range, student choice (moved out of
   `dashboard.start_training`); every path must be an upload id belonging to that user, never a
@@ -233,7 +239,7 @@ Downloads use short-lived signed links.
 - **Exporting more blends from a finished morph run:** the dashboard's export needs `student.pt`
   and the renderer. In the hosted app it runs as a short job on the same RunPod endpoint (it's
   quick), using the `student.pt` kept in `outputs`, and costs a small flat amount of credits
-  *(benchmark)*.
+  (not measured yet: time one export on the worker during M1 and set the amount from that).
 - **Unchanged:** the blend builder, run detail, A/B players and the 3D monitor (its polling is
   already throttled and works the same against the API).
 - The local single-user dashboard keeps working for development (`python -m distill dashboard`).
@@ -252,7 +258,7 @@ Downloads use short-lived signed links.
 
 | Item | Cost |
 |---|---|
-| GPU time | Pay per second while training only; about *(benchmark)* per Normal run |
+| GPU time | Pay per second while training only; about **$0.07** per Normal run (12,000 steps, 2 teachers, ~8 minutes at $0.58/hr). That run costs the user 14,000 credits, or $1.40 at the first pack's price, so GPU is about 5% of it before payment fees. Cold starts weren't measured |
 | Supabase | Free tier to build (pauses when idle); Pro plan at launch (daily backups, 100 GB storage) |
 | API host | A small container, a few dollars to ~$20 a month |
 | Email sender | Free tier at first |
@@ -266,8 +272,8 @@ held; error tracking (e.g. Sentry) on the API and worker; an alert if the dispat
 
 | Milestone | Delivers | Done when |
 |---|---|---|
-| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set |
-| **M0b Paperwork (start day 0, runs alongside)** | Buy the domain; point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
+| **M0 Benchmark** | GPU speed, render time, runs per GPU, CUDA vs MPS check | Table in hand; pricing, step cap and time limits set. **RunPod part done 2026-11-06** (section 17); the Mac comparison is still to run |
+| **M0b Paperwork (start day 0, runs alongside)** | Domain bought (ampdistillery.com); point DNS at Cloudflare; collect the existing Apple Developer account details; start Lemon Squeezy store approval (it wants a live site with pricing and terms, so put up a simple landing page early); set up the email sender's domain | All approvals in, or a known date |
 | **M1 Worker** | RunPod handler: start call, downloads, train, verify, uploads, progress thread, STOP flag | A test job submitted by script returns a valid `.nam`, and a stop request ends it with the best model |
 | **M2 Accounts** | Supabase project, tables with RLS, API skeleton, Google + Apple + email (link and code) login, free grant | A new user signs in and sees 34,000 credits; anon key can read nothing |
 | **M3 Runs** | Uploads with validation, submit with hold, dispatcher, state table, watchdog, progress relay, waiting screens, downloads | Two test users queue runs; positions, cancel, stop, failure and release all behave per the state table |
@@ -306,7 +312,7 @@ Claims the plan depends on that should be confirmed against current docs:
 
 ## 15. Later, not at launch
 
-- Several jobs per GPU (subprocess per job, async handler), if the benchmark shows a gain.
+- Several jobs per GPU (subprocess per job, async handler): about 1.9× runs per hour at 4 per GPU.
 - Queue priority for paid users or subscribers; a cap on the share of workers free credits can use.
 - More than one API instance (the `SKIP LOCKED` dispatcher already allows it).
 - A shared render cache across workers, only if local-disk hits prove too rare.
@@ -316,8 +322,30 @@ Claims the plan depends on that should be confirmed against current docs:
 ## 16. Open questions
 
 Settled: library cap is 200 MB per user; Abyssal Audio LLC has a D-U-N-S number and an Apple
-Developer account (details to come before deploy).
+Developer account (details to come before deploy); the domain is ampdistillery.com.
 
-- Pricing after the benchmark: is $5 / 50,000 right, and what's the bigger pack?
-- Which domain?
+- Pricing: GPU is about 5% of the price at $5 / 50,000 (section 11), so there's room to cut the
+  price or make the free grant bigger. What's the bigger pack?
 - Has Lemon Squeezy sent a Stripe Managed Payments migration notice?
+
+## 17. Benchmark results (2026-11-06)
+
+`python -m distill bench --parallel 1 2 4` on a RunPod Pod: 1× RTX 4000 Ada (20 GB), PyTorch
+2.8.0 + CUDA 12.8, code from `main` at 9bd73e5. It used the Standard student on two synthetic
+teachers and the built-in 190 s DI. Costs in the tables assume Serverless 16 GB Flex at $0.58/hr;
+the Pod itself cost $0.29/hr.
+
+| run | steps/s | render | train | total | cost | best val ESR |
+|---|---|---|---|---|---|---|
+| Quick (2,000 steps) | 27.8 | 44 s | 72 s | 116 s | $0.019 | 0.00004 |
+| Normal (12,000 steps) | 28.8 | 43 s | 417 s | 461 s | $0.074 | 0.00000 |
+
+| runs at once (2,000 steps each) | wall time | steps/s each | runs/hour | vs one | cost/run |
+|---|---|---|---|---|---|
+| 1 | 119 s | 27.8 | 30.3 | 1.0× | $0.019 |
+| 2 | 154 s | 19.0 | 46.9 | 1.5× | $0.012 |
+| 4 | 244 s | 10.3 | 58.9 | 1.9× | $0.010 |
+
+Not covered yet: the Mac (MPS) run for the CUDA parity check; real amp captures (synthetic
+teachers converge easily, so ESR here says little about quality); Lite and Feather students;
+more than 2 teachers; the A4000 and L4; Serverless cold-start time.
