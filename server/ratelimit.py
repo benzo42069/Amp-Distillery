@@ -23,8 +23,8 @@ RULES = {
     "train": (10, 10),       # per user
     "checkout": (10, 5),     # per user
     "account": (5, 2),       # per user
-    "api": (600, 1500),      # per IP, every /api/ and /webhooks/ call (a dashboard + monitor is ~130/min)
-    "worker": (600, 1200),   # per IP, /worker/* (workers may share RunPod's egress addresses)
+    "api": (600, 1500),      # per IP, every /api/ and /webhooks/ call (a dashboard + live monitor is ~100/min)
+    "worker": (1200, 3000),  # per IP, /worker/* (a worker posts once a second; workers may share RunPod egress IPs)
 }
 MAX_KEYS = 50_000
 

@@ -69,16 +69,22 @@ function linePositions(values, z, yOff = 0, s = scale) {
 
 // WebGL draws lines one pixel wide, so the lines that matter are ribbons: a strip of
 // triangles offset along the curve's normal, which keeps an even thickness on steep edges.
+// Writes a ribbon's vertices into pos (6 floats a point); the live line refills the same buffer every frame.
+function fillRibbon(pos, values, z, halfWidth, s = scale) {
+  const n = values.length;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    const x = xs(i, n), y = clampY(values[i] * s);
+    const dx = xs(b, n) - xs(a, n), dy = clampY(values[b] * s) - clampY(values[a] * s), len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * halfWidth, ny = (dx / len) * halfWidth, o = i * 6;
+    pos[o] = x + nx; pos[o + 1] = y + ny; pos[o + 2] = z;
+    pos[o + 3] = x - nx; pos[o + 4] = y - ny; pos[o + 5] = z;
+  }
+}
 function ribbonGeometry(values, z, halfWidth, s = scale) {
   const n = values.length, pos = new Float32Array(n * 6), idx = [];
-  const pt = (i) => [xs(i, n), clampY(values[i] * s)];
-  for (let i = 0; i < n; i++) {
-    const [x0, y0] = pt(Math.max(0, i - 1)), [x1, y1] = pt(Math.min(n - 1, i + 1)), [x, y] = pt(i);
-    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
-    const nx = (-dy / len) * halfWidth, ny = (dx / len) * halfWidth;
-    pos.set([x + nx, y + ny, z, x - nx, y - ny, z], i * 6);
-    if (i < n - 1) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
-  }
+  fillRibbon(pos, values, z, halfWidth, s);
+  for (let i = 0; i < n - 1; i++) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setIndex(idx);
@@ -149,6 +155,7 @@ function addSnapshot(s) {
   // Only the newest output gets a ribbon; it rides along with its line as it slides back.
   if (newest) { newest.parent.remove(newest); newest.geometry.dispose(); newest.material.dispose(); }
   newest = new THREE.Mesh(ribbonGeometry(s.y, 0, 0.022), ribbonMat(esrColor(s.esr)));
+  newest.visible = !live; // while live frames play, the live line is the bright one
   line.add(newest);
   for (const o of snaps) o.goal -= SPACING;
   snaps.push({ ...s, line, goal: 0 });
@@ -159,19 +166,7 @@ function addSnapshot(s) {
     old.line.geometry.dispose();
     old.line.material.dispose();
   }
-  // Residual against the newest output.
-  const p = residual.geometry.attributes.position.array, n = targetValues.length;
-  for (let k = 0, i = 0; i < n; i += 4, k++) {
-    const x = xs(i, n);
-    p.set([x, clampY(targetValues[i] * scale), 0.02, x, clampY(s.y[i] * scale), 0.02], k * 6);
-  }
-  residual.geometry.attributes.position.needsUpdate = true;
-  const b = floorBars.geometry.attributes.position.array, bw = (W / n) * BAR_EVERY * 0.32;
-  for (let k = 0, i = 0; i < n; i += BAR_EVERY, k++) {
-    const x = xs(i, n), h = Math.min(1.4, Math.abs(s.y[i] - targetValues[i]) * scale * 2);
-    b.set([x - bw, FLOOR, BAR_Z, x + bw, FLOOR, BAR_Z, x - bw, FLOOR + h, BAR_Z, x + bw, FLOOR + h, BAR_Z], k * 12);
-  }
-  floorBars.geometry.attributes.position.needsUpdate = true;
+  if (!live) updateDiff(s.y);
   if (s.shares && teachers.length === s.shares.length) {
     teachers.forEach((t, i) => (t.aim = s.shares[i]));
     unexplained = s.unexplained;
@@ -179,6 +174,99 @@ function addSnapshot(s) {
     if (shareTrail.length > 14) shareTrail.shift();
   }
   if (atom) { atomQueue.push(s); if (atomQueue.length > 14) atomQueue.splice(0, atomQueue.length - 14); }
+}
+
+// Residual lines and floor bars: the difference between the target and the output on the front line.
+function updateDiff(y) {
+  const p = residual.geometry.attributes.position.array, n = targetValues.length;
+  for (let k = 0, i = 0; i < n; i += 4, k++) {
+    const x = xs(i, n), o = k * 6;
+    p[o] = x; p[o + 1] = clampY(targetValues[i] * scale); p[o + 2] = 0.02;
+    p[o + 3] = x; p[o + 4] = clampY(y[i] * scale); p[o + 5] = 0.02;
+  }
+  residual.geometry.attributes.position.needsUpdate = true;
+  const b = floorBars.geometry.attributes.position.array, bw = (W / n) * BAR_EVERY * 0.32;
+  for (let k = 0, i = 0; i < n; i += BAR_EVERY, k++) {
+    const x = xs(i, n), h = Math.min(1.4, Math.abs(y[i] - targetValues[i]) * scale * 2);
+    b.set([x - bw, FLOOR, BAR_Z, x + bw, FLOOR, BAR_Z, x - bw, FLOOR + h, BAR_Z, x + bw, FLOOR + h, BAR_Z], k * 12);
+  }
+  floorBars.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ---------- live front line ----------
+ * Between history snapshots the trainer takes a light reading of its output up to 4 times a
+ * second (every 4th point; fewer on a slow GPU). They arrive in batches about once a second, so they are played back
+ * roughly a second behind, blending from one reading to the next: the front line moves smoothly
+ * instead of jumping. Playback speeds up when readings pile up and slows when they run short. */
+const LIVE_MS = 250, LIVE_BUFFER = 4, LIVE_Z = 0.01;
+let live = null, liveStep = -1;
+
+function upsample(y, n) {
+  const out = new Float32Array(n), m = y.length;
+  for (let i = 0; i < n; i++) {
+    const f = Math.min((i * m) / n, m - 1), k = Math.floor(f), w = f - k;
+    out[i] = y[k] + (y[Math.min(m - 1, k + 1)] - y[k]) * w;
+  }
+  return out;
+}
+
+function pushLive(frames, catchUp) {
+  if (!live) {
+    const cur = new Float32Array(targetValues.length);
+    const mesh = new THREE.Mesh(ribbonGeometry(cur, LIVE_Z, 0.024), ribbonMat(0xffffff));
+    mesh.visible = false;
+    world.add(mesh);
+    live = { mesh, cur, from: null, to: null, t: 1, queue: [] };
+    if (newest) newest.visible = false;
+  }
+  for (const f of frames) live.queue.push({ step: f.step, t: f.t, esr: f.esr ?? 1, y: upsample(f.y, targetValues.length) });
+  // Opening the monitor mid-run: start from the newest readings rather than replaying the backlog.
+  const keep = catchUp ? 2 : 24;
+  if (live.queue.length > keep) live.queue.splice(0, live.queue.length - keep);
+}
+
+function endLive() {
+  if (!live) return;
+  world.remove(live.mesh);
+  live.mesh.geometry.dispose();
+  live.mesh.material.dispose();
+  live = null;
+  if (newest) newest.visible = true;
+  const last = snaps[snaps.length - 1];
+  if (last) { updateDiff(last.y); showFrontEsr(last.esr); }
+}
+
+const livePlaying = () => !!live && (live.t < 1 || live.queue.length > 0);
+
+// Advances playback by dt ms and redraws the live line. Returns whether anything changed.
+function stepLive(dt) {
+  if (!livePlaying()) return false;
+  const L = live;
+  if (L.t >= 1) {
+    L.from = L.to || L.queue[0];
+    L.to = L.queue.shift();
+    L.t = L.from === L.to ? 1 : 0;
+    showFrontEsr(L.to.esr);
+  }
+  // Each blend takes as long as the trainer took between the two readings (they slow down on slow GPUs).
+  const gap = L.from.t != null && L.to.t != null ? Math.max(100, Math.min(2000, (L.to.t - L.from.t) * 1000)) : LIVE_MS;
+  const speed = Math.max(0.6, Math.min(4, (L.queue.length + 1) / LIVE_BUFFER));
+  L.t = reduceMotion ? 1 : Math.min(1, L.t + (dt / gap) * speed);
+  const a = L.from.y, b = L.to.y, cur = L.cur, t = L.t;
+  for (let i = 0; i < cur.length; i++) cur[i] = a[i] + (b[i] - a[i]) * t;
+  const pos = L.mesh.geometry.attributes.position;
+  fillRibbon(pos.array, cur, LIVE_Z, 0.024);
+  pos.needsUpdate = true;
+  L.mesh.material.color.copy(esrColor(L.from.esr + (L.to.esr - L.from.esr) * t));
+  L.mesh.visible = true;
+  updateDiff(cur);
+  return true;
+}
+
+function showFrontEsr(e) {
+  $("sSnap").textContent = fmtEsr(e);
+  const [q, t] = quality(e);
+  $("sSnapQ").className = "q " + q; $("sSnapQ").textContent = t;
 }
 
 /* ---------- teachers: where the student's sound comes from ----------
@@ -895,8 +983,10 @@ function frame(now) {
   const awake = now - Math.max(lastInput, lastSnapAt) < 20000;
   const idle = now - lastInput > 4000 && !reduceMotion && awake;
   const moving = snaps.some((s) => Math.abs(s.goal - s.line.position.z) > 0.002);
+  const playing = livePlaying();
+  if (playing) lastSnapAt = now; // a moving front line keeps the scene awake
   const flowing = (teachers.length > 0 || atom) && !reduceMotion && awake;
-  let interval = interacting || moving ? 1000 / 60 : flowing ? 1000 / 30 : idle ? 1000 / 20 : Infinity;
+  let interval = interacting || moving ? 1000 / 60 : flowing || playing ? 1000 / 30 : idle ? 1000 / 20 : Infinity;
   if (!interacting && now - lastInput > 60000) interval = Math.max(interval, 1000 / 24);
   if (!document.hasFocus() && !interacting) interval = Math.max(interval, 1000 / 15);
   // Over the last 1.5 s before sleep, motion eases to a stop rather than freezing mid-turn.
@@ -916,6 +1006,7 @@ function frame(now) {
     const age = n - 1 - i;
     s.line.material.opacity = age === 0 ? 1 : Math.max(0.1, 0.75 * Math.pow(0.965, age));
   });
+  stepLive(dt);
   updateAtom(dt);
   if (updateTeachers(dt)) dirty = true;
   renderer.render(scene, camera);
@@ -972,29 +1063,42 @@ async function pickRun() {
   return j.running || (j.runs[0] && j.runs[0].name) || null;
 }
 
+// Snapshots and live frames are polled every second; the run's details (HUD, log) every third.
+let ticks = 0, runLive = false, busy = false;
 async function tick() {
+  if (busy) return; // a slow response: don't stack requests
+  busy = true;
   try {
     if (!runName) {
       runName = await pickRun();
       if (!runName) { $("center").textContent = "No runs yet. Start one from the dashboard."; return; }
     }
     const enc = encodeURIComponent(runName);
-    const d = await getJSON(`/api/runs/${enc}`);
-    renderHud(d);
-    renderLog(d.log || "");
-    const sn = await getJSON(`/api/runs/${enc}/snapshots?after=${haveTarget ? lastStep : -1}`);
+    if (ticks++ % 3 === 0 || !haveTarget) {
+      const d = await getJSON(`/api/runs/${enc}`);
+      renderHud(d);
+      renderLog(d.log || "");
+      runLive = !!d.summary.live;
+    }
+    const liveQ = runLive && haveTarget ? `&live_after=${liveStep}` : "";
+    const sn = await getJSON(`/api/runs/${enc}/snapshots?after=${haveTarget ? lastStep : -1}${liveQ}`);
     if (!haveTarget && sn.target) { buildTarget(sn.target); haveTarget = true; $("center").textContent = ""; }
     if (haveTarget) {
       for (const s of sn.snaps) if (s.step > lastStep) { addSnapshot(s); lastStep = s.step; }
-      const last = snaps[snaps.length - 1];
-      if (last) {
-        $("sSnap").textContent = fmtEsr(last.esr);
-        const [q, t] = quality(last.esr);
-        $("sSnapQ").className = "q " + q; $("sSnapQ").textContent = t;
+      const frames = (sn.live || []).filter((f) => f.step > liveStep && Array.isArray(f.y) && f.y.length > 1);
+      if (frames.length) {
+        pushLive(frames, liveStep < 0);
+        liveStep = frames[frames.length - 1].step;
+        dirty = true;
       }
+      if (!runLive && live && !livePlaying()) endLive();
+      const last = snaps[snaps.length - 1];
+      if (last && !live) showFrontEsr(last.esr);
     }
   } catch (e) {
     $("center").textContent = "Lost connection to the dashboard. Is it still running?";
+  } finally {
+    busy = false;
   }
 }
 
@@ -1034,4 +1138,4 @@ addEventListener("keydown", (e) => {
 });
 
 tick();
-setInterval(tick, 1500);
+setInterval(tick, 1000);

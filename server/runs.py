@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import secrets
 import uuid
@@ -132,6 +133,7 @@ def _finish_failed(c, run_id, from_states, error: str | None, internal: str | No
         return False
     _release(c, run)
     c.execute("delete from run_snapshots where run_id = %s", (run_id,))
+    c.execute("update runs set live = null where id = %s", (run_id,))
     return True
 
 
@@ -149,6 +151,7 @@ def finish_done(c, run_id, steps_done: int, best_esr, outputs: list[str], report
     C.add_entry(c, run["user_id"], -charge, "charge", f"run:{run_id}:charge", run_id=run_id,
                 note=f"{steps_done} steps, {run['teacher_count']} models")
     c.execute("delete from run_snapshots where run_id = %s", (run_id,))
+    c.execute("update runs set live = null where id = %s", (run_id,))
     return True
 
 
@@ -282,6 +285,26 @@ def _int(v) -> int:
         return 0
 
 
+LIVE_KEPT = 24        # live frames kept per run (about 6 s of training at 4 a second)
+LIVE_POINTS = 512     # most points in one live frame
+
+
+def _live_frames(raw) -> list:
+    """The worker's live frames, checked: an int step, a finite esr, and up to LIVE_POINTS finite numbers."""
+    out = []
+    for f in (raw if isinstance(raw, list) else [])[-LIVE_KEPT:]:
+        if not isinstance(f, dict) or not isinstance(f.get("step"), int) or not 0 <= f["step"] <= 10_000_000:
+            continue
+        y = f.get("y")
+        if not isinstance(y, list) or not 0 < len(y) <= LIVE_POINTS or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) < 100 for v in y):
+            continue
+        t = f.get("t")
+        t = round(float(t), 3) if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) else None
+        out.append(dict(step=f["step"], t=t, esr=_esr(f.get("esr")), y=y))
+    return out
+
+
 def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
     progress = body.get("progress") or {}
     if not isinstance(progress, dict):
@@ -306,6 +329,12 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
         for s in snaps:
             c.execute("insert into run_snapshots (run_id, seq, data) values (%s, %s, %s) on conflict do nothing",
                       (run_id, s["step"], json.dumps(s)))
+        live = _live_frames(body.get("live"))
+        if live:
+            old = c.execute("select live from runs where id = %s", (run_id,)).fetchone()["live"] or []
+            merged = {f["step"]: f for f in old + live if isinstance(f, dict) and isinstance(f.get("step"), int)}
+            keep = [merged[k] for k in sorted(merged)][-LIVE_KEPT:]
+            c.execute("update runs set live = %s where id = %s", (json.dumps(keep), run_id))
         if snaps:
             c.execute("delete from run_snapshots where run_id = %s and seq >= 0 and seq not in "
                       "(select seq from run_snapshots where run_id = %s and seq >= 0 order by seq desc limit %s)",
@@ -434,9 +463,9 @@ def _status_text(r: dict, s: dict) -> str:
     return ""
 
 
-def snapshots(db, user_id: str, name: str, after: int) -> dict:
+def snapshots(db, user_id: str, name: str, after: int, live_after: int | None = None) -> dict:
     with db.tx() as c:
-        r = c.execute("select id from runs where user_id = %s and name = %s", (user_id, name)).fetchone()
+        r = c.execute("select id, live from runs where user_id = %s and name = %s", (user_id, name)).fetchone()
         if r is None:
             raise NotFound(name)
         rows = c.execute("select seq, data from run_snapshots where run_id = %s and (seq > %s or (seq = -1 and %s < 0)) "
@@ -444,4 +473,6 @@ def snapshots(db, user_id: str, name: str, after: int) -> dict:
     out = dict(snaps=[x["data"] for x in rows if x["seq"] >= 0])
     if after < 0:
         out["target"] = next((x["data"] for x in rows if x["seq"] == -1), None)
+    if live_after is not None:
+        out["live"] = [f for f in (r["live"] or []) if f.get("step", -1) > live_after]
     return out

@@ -45,7 +45,7 @@ from . import validate as V
 
 HERE = Path(__file__).resolve().parent
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-PROGRESS_EVERY = 3.0  # seconds between progress posts
+PROGRESS_EVERY = 1.0  # seconds between progress posts (live frames ride along)
 MAX_SNAPSHOTS = 80  # the API keeps a rolling window of this many
 STEPS_PER_SECOND = 28  # RTX 4000 Ada, standard student (benchmark of 2026-11-06)
 GRACE = 90  # seconds after a stop at the time limit before the run is killed
@@ -162,6 +162,7 @@ class Relay(threading.Thread):
         super().__init__(daemon=True)
         self.api, self.run_dir = api, run_dir
         self.lines_sent = 0
+        self.live_sent = -1  # newest live frame step already posted
         self.target_sent = False
         self.stop_requested = False
         self.finished = threading.Event()
@@ -175,8 +176,13 @@ class Relay(threading.Thread):
         progress = _read_json(self.run_dir / "progress.json")
         if progress is None:
             return
-        sent_before = self.lines_sent
+        sent_before, live_before = self.lines_sent, self.live_sent
         body = dict(progress=progress, snapshots=self._new_snapshots())
+        live = [f for f in (_read_json(self.run_dir / "live.json") or []) if isinstance(f, dict)
+                and isinstance(f.get("step"), int) and f["step"] > self.live_sent]
+        if live:
+            body["live"] = live
+            self.live_sent = live[-1]["step"]
         if not self.target_sent:
             target = _read_json(self.run_dir / "snapshot-target.json")
             if target is not None:
@@ -185,7 +191,7 @@ class Relay(threading.Thread):
             reply = self.api.post("/worker/progress", body)
         except Exception as e:  # progress is best effort; the job carries on
             print(f"progress post failed: {e}", flush=True)
-            self.lines_sent = sent_before  # resend them next time
+            self.lines_sent, self.live_sent = sent_before, live_before  # resend them next time
             return
         self.target_sent = self.target_sent or "target" in body
         if reply.get("stop_requested") and not self.stop_requested:

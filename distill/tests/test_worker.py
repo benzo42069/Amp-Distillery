@@ -142,6 +142,10 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     phases = {p.get("phase") for p in run["progress"]}
     check({"training", "done"} <= phases, f"progress relayed through phases {sorted(phases)}")
     check(run["snapshots"] and run["target"] is not None, f"{len(run['snapshots'])} snapshots and the target relayed")
+    live = run.get("live", [])
+    steps = [f["step"] for f in live]
+    check(len(live) >= 2 and steps == sorted(set(steps)) and all(len(f["y"]) == 512 for f in live),
+          f"{len(live)} live frames relayed, each once, in order")
     check(not r["stopped"] and not r["timed_out"], "not stopped")
 
 
