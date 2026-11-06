@@ -37,11 +37,12 @@ def pay_client(shop, services):
         yield c
 
 
-def order(uid, order_id="1001", event="order_created", status="paid", variant=555, total=500, refunded=0, test=False):
+def order(uid, order_id="1001", event="order_created", status="paid", variant=555, total=500, refunded=0, test=False,
+          quantity=1):
     return {"meta": {"event_name": event, "custom_data": {"user_id": uid}, "test_mode": test},
             "data": {"type": "orders", "id": order_id, "attributes": {
                 "status": status, "total": total, "refunded_amount": refunded, "user_email": "x@example.com",
-                "test_mode": test, "first_order_item": {"variant_id": variant, "product_id": 1}}}}
+                "test_mode": test, "first_order_item": {"variant_id": variant, "product_id": 1, "quantity": quantity}}}}
 
 
 def send(client, payload, secret=SECRET, raw=None):
@@ -209,3 +210,75 @@ def test_parse_packs():
 
 def test_credits_page_loads(client):
     assert client.get("/credits.html").status_code == 200
+
+
+# ---------- review fixes ----------
+
+def test_refund_before_purchase_is_applied_when_the_purchase_lands(pay_client, buyer):
+    uid, h = buyer
+    assert send(pay_client, order(uid, "2001", event="order_refunded", status="refunded",
+                                  refunded=500)).json()["result"] == "no purchase for this order"
+    r = send(pay_client, order(uid, "2001"))
+    assert r.json()["result"] == "credited; refunded 50000" and balance(pay_client, h) == 34000
+    assert send(pay_client, order(uid, "2001", event="order_refunded", status="refunded",
+                                  refunded=500)).json()["result"] == "duplicate"
+    assert balance(pay_client, h) == 34000
+
+
+def test_partial_refund_before_purchase(pay_client, buyer):
+    uid, h = buyer
+    send(pay_client, order(uid, "2002", event="order_refunded", status="partial_refund", variant=777, total=1000, refunded=250))
+    send(pay_client, order(uid, "2002", variant=777, total=1000))
+    assert balance(pay_client, h) == 34000 + 120000 - 30000
+
+
+@pytest.mark.parametrize("first", [dict(variant=999999), dict(status="pending"), dict(uid="00000000-0000-4000-8000-000000000000")])
+def test_unprocessable_events_can_be_resent(pay_client, services, buyer, first):
+    uid, h = buyer
+    args = dict(first)
+    who = args.pop("uid", uid)
+    assert send(pay_client, order(who, "3001", **args)).json()["result"] != "credited"
+    assert send(pay_client, order(uid, "3001")).json()["result"] == "credited"  # e.g. resent after a fix
+    assert balance(pay_client, h) == 84000
+    assert send(pay_client, order(uid, "3001")).json()["result"] == "duplicate"
+
+
+def test_partial_refund_without_an_amount_is_left_for_retry(pay_client, buyer):
+    uid, h = buyer
+    send(pay_client, order(uid, variant=777, total=1000))
+    payload = order(uid, event="order_refunded", status="partial_refund", variant=777, total=1000)
+    del payload["data"]["attributes"]["refunded_amount"]
+    assert send(pay_client, payload).json()["result"] == "partial refund without an amount"
+    assert send(pay_client, payload).json()["result"] == "partial refund without an amount"  # not consumed
+    assert balance(pay_client, h) == 34000 + 120000
+
+
+def test_quantity_multiplies_the_pack(pay_client, buyer):
+    uid, h = buyer
+    assert send(pay_client, order(uid, "4001", quantity=3, total=1500)).json()["result"] == "credited"
+    assert balance(pay_client, h) == 34000 + 150000
+
+
+def test_test_and_live_orders_with_the_same_id_do_not_collide(pay_client, services, buyer):
+    uid, h = buyer
+    assert send(pay_client, order(uid, "5001", test=True)).json()["result"] == "test event ignored"
+    assert send(pay_client, order(uid, "5001")).json()["result"] == "credited"
+    assert balance(pay_client, h) == 84000
+
+
+def test_odd_signature_header_is_a_401(pay_client):
+    r = pay_client.post("/webhooks/lemonsqueezy", content=b"{}", headers={"X-Signature": "été".encode()})
+    assert r.status_code == 401
+
+
+def test_webhook_works_with_only_the_signing_secret(services, buyer, make_user):
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    uid, h = buyer
+    st = services.settings
+    st.lemonsqueezy_api_key = st.lemonsqueezy_store_id = ""
+    services.payments = None
+    with TestClient(create_app(services)) as c:
+        assert c.get("/api/packs").json()["on_sale"] is False
+        assert send(c, order(uid, "6001")).json()["result"] == "credited"
+        assert balance(c, h) == 84000

@@ -23,25 +23,29 @@ def register(app, s, current_user) -> None:
     st = s.settings
 
     def provider():
+        """The adapter; the webhook only needs the signing secret, checkout needs the API key too."""
         if s.payments is None:
-            if not (st.lemonsqueezy_api_key and st.lemonsqueezy_store_id and st.lemonsqueezy_signing_secret):
+            if not st.lemonsqueezy_signing_secret:
                 return None
             s.payments = P.from_settings(st)
         return s.payments
 
+    def can_sell() -> bool:
+        return provider() is not None and bool(st.lemonsqueezy_api_key and st.lemonsqueezy_store_id)
+
     @app.get("/api/packs")
     def list_packs():
         return dict(packs=[dict(key=p.key, credits=p.credits, price=p.price, available=p.available) for p in packs],
-                    on_sale=provider() is not None and any(p.available for p in packs))
+                    on_sale=can_sell() and any(p.available for p in packs))
 
     @app.post("/api/checkout")
     def checkout(body: dict, user: User = Depends(current_user)):
         pack = next((p for p in packs if p.key == body.get("pack")), None)
         if pack is None or not pack.available:
             raise ValueError("That pack isn't on sale.")
-        lp = provider()
-        if lp is None:
+        if not can_sell():
             raise HTTPException(503, "Buying credits isn't switched on yet.")
+        lp = provider()
         C.ensure_profile(s.db, user.id, user.email)
         try:
             url = lp.checkout(user.id, user.email, pack.variant_id, f"{st.public_url}/credits.html?thanks=1")
@@ -74,5 +78,6 @@ def register(app, s, current_user) -> None:
         except (ValueError, AttributeError, TypeError):
             raise HTTPException(400, "bad payload") from None
         result = P.apply(s.db, packs, ev, payload, accept_test=st.lemonsqueezy_test_mode)
-        print(f"webhook {ev.event_key}: {result}", flush=True)
+        alert = "ALERT " if result.startswith(P.RETRY) else ""
+        print(f"{alert}webhook {ev.event_key}: {result}", flush=True)
         return dict(ok=True, result=result)

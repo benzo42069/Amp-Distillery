@@ -111,6 +111,16 @@ Lemon Squeezy webhooks have no unique event id, so events are stored once under
 the refunded share of what the order bought, minus what earlier refunds already took. The balance
 can go negative after a refund, which blocks new runs until it is topped up.
 
+- Test-mode events are keyed `test:…`, so they never collide with live orders.
+- A refund that arrives before its purchase is stored and applied when the purchase lands
+  (for example when a failed `order_created` is resent from the Lemon Squeezy dashboard).
+- Events that can't be processed yet (unknown user or variant, an unpaid order, a partial refund
+  without an amount) are logged with `ALERT` and can be resent from the dashboard once the cause
+  is fixed; everything else is a duplicate when resent.
+- Credits are the pack times the order quantity. A 100% discount code still gives the credits, so
+  only make such codes on purpose.
+- The webhook needs only `LEMONSQUEEZY_SIGNING_SECRET`; selling needs the API key and store id too.
+
 | Variable | What |
 |---|---|
 | `LEMONSQUEEZY_API_KEY`, `LEMONSQUEEZY_SIGNING_SECRET` | Secret |
