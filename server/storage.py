@@ -87,12 +87,24 @@ class SupabaseStorage:
         return self.base + _encoded(r.json()["url"])
 
     def size(self, bucket: str, path: str) -> int | None:
+        """The stored size in bytes, or None when there is no such file."""
         _check(bucket, path)
-        r = self.http.head(f"{self.base}/object/{bucket}/{quote(path)}")
+        # Asked for compressed, Supabase sends JSON files (.nam, report.json) with no length.
+        r = self.http.head(f"{self.base}/object/{bucket}/{quote(path)}", headers={"Accept-Encoding": "identity"})
         if r.status_code == 404 or r.status_code == 400:
             return None
         r.raise_for_status()
-        return int(r.headers.get("content-length") or 0)
+        if r.headers.get("content-length") is not None:
+            return int(r.headers["content-length"])
+        i = self.http.get(f"{self.base}/object/info/{bucket}/{quote(path)}")
+        if i.status_code == 404 or i.status_code == 400:
+            return None
+        i.raise_for_status()
+        info = i.json() if i.content else {}
+        n = info.get("size") if isinstance(info, dict) else None
+        if n is None and isinstance(info, dict):
+            n = (info.get("metadata") or {}).get("size")
+        return int(n) if n is not None else 0  # it exists; its size just wasn't given
 
 
 class LocalStorage:

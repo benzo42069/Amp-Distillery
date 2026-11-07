@@ -338,6 +338,19 @@ def test_done_without_the_model_fails(client, services, user, dburi):
     assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
 
 
+def test_done_when_storage_gives_no_size(client, services, user, dburi, monkeypatch):
+    # Supabase reported uploaded JSON files with no size (read as 0): a file that exists is present.
+    uid, h = user
+    run_id, token, _ = started(client, services, user)
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=1)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    real = services.storage.size
+    monkeypatch.setattr(services.storage, "size", lambda b, p: None if real(b, p) is None else 0)
+    worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam"])
+    row = run_row(dburi, run_id)
+    assert row["status"] == "done" and row["outputs"] == ["first.nam"]
+
+
 def test_bad_tokens_and_other_runs(client, services, user, make_user):
     uid, h = user
     run_id, token, _ = started(client, services, user)
