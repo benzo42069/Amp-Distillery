@@ -199,6 +199,8 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
     const isApp = !!$("#libList");
     if (!isApp) return; // the monitor needs only the token
     topBar();
+    // The 2,000-step quick test is for development; customers get Normal and Long only.
+    document.querySelector('#steps option[value="2000"]')?.remove();
     uploadZone();
     diPickers();
     refreshUploads().catch(() => {});

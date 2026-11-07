@@ -488,6 +488,9 @@ def test_hosted_pages(client):
         assert r.status_code == 200 and "hosted-boot.js" in r.text and "<script>" not in r.text, path
     boot = client.get("/hosted-boot.js")
     assert boot.status_code == 200 and "window.DISTILL_HOSTED = true" in boot.text
+    # The quick test stays in the local dashboard's page but the hosted boot removes it.
+    assert '<option value="2000">Quick test' in (routes_runs.STATIC / "index.html").read_text()
+    assert '#steps option[value="2000"]\')?.remove()' in boot.text
     assert client.post("/api/export", json={}).status_code == 401
 
 

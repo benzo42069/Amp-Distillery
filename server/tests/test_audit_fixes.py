@@ -230,6 +230,20 @@ def test_social_buttons_follow_auth_providers(client, services):
     assert client.get("/api/config").json()["providers"] == []
     services.settings.auth_providers = frozenset({"google"})
     assert client.get("/api/config").json()["providers"] == ["google"]
+    assert client.get("/api/config").json()["google_client_id"] == ""
+    services.settings.google_client_id = "123-abc.apps.googleusercontent.com"
+    assert client.get("/api/config").json()["google_client_id"] == "123-abc.apps.googleusercontent.com"
+    services.settings.auth_providers = frozenset()
+    assert client.get("/api/config").json()["google_client_id"] == ""  # no button, no id
+
+
+def test_csp_allows_google_sign_in_only_when_used():
+    from server.routes_ops import content_security_policy as csp
+    off, on = csp("https://x.supabase.co"), csp("https://x.supabase.co", google=True)
+    assert "accounts.google.com" not in off
+    assert "script-src 'self' https://static.cloudflareinsights.com https://accounts.google.com/gsi/client" in on
+    assert "frame-src https://accounts.google.com/gsi/" in on and "https://accounts.google.com/gsi/style" in on
+    assert "frame-ancestors 'none'" in on
 
 
 # A deleted upload whose file storage won't delete is retried too, not left behind for good.

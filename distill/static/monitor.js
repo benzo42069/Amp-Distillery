@@ -173,6 +173,7 @@ function addSnapshot(s) {
     shareTrail.push(s.shares.slice());
     if (shareTrail.length > 14) shareTrail.shift();
   }
+  if (typeof s.esr === "number" && s.esr > 0) runBest = Math.min(runBest, s.esr);
   if (atom) { atomQueue.push(s); if (atomQueue.length > 14) atomQueue.splice(0, atomQueue.length - 14); }
 }
 
@@ -535,22 +536,24 @@ function placeLabels() {
   }
 }
 
-/* ---------- atom view: the student's neurons as a swirling sphere ----------
+/* ---------- atom view: the student's neurons as a free-floating sphere ----------
  * Each neuron is one channel of one layer. Training splits the output into every
  * neuron's exact contribution (Student.neuron_contributions) and records, per neuron,
- * the teacher it most resembles, whether the output would be worse (it helps) or better
- * (it hurts) without it, and its energy (shares.neuron_stats).
- *   helping  tinted toward its teacher, sized by energy; the strongest are threaded to
- *            their teacher with a curved, fading thread
- *   hurting  (two snapshots in a row) turns red, pulses, lets go and sinks below its shell;
- *            floats back if it recovers
- *   quiet    small and grey
- * The two blocks of layers are two shells; layers run pole to pole as bands. */
+ * the teacher it most resembles and its energy (shares.neuron_stats).
+ *   not learned yet  red, huddled in the core
+ *   learned          moves out to its place on its shell in its amp's colour, sized by energy
+ * How many neurons have learned follows the run's best error so far (on a log scale), strongest
+ * first, so the sphere fills with colour as the model closes in on the target and never loses
+ * it. The teachers circle the sphere and keep firing pulses at their neurons (at the red core
+ * while they have none yet). The two blocks of layers are two shells. */
 
 let view = "wave", atom = null, lastSnapAt = -1e9;
+let runBest = Infinity; // the run's best error so far, from every snapshot and the run's own best, even ones the atom never replays
 const ATOM = { shells: [3.0, 4.6], orbit: 7.2 };
-const RED = new THREE.Color(0xff6b6b), QUIET = new THREE.Color(0x5e707c), WHITE = new THREE.Color(0xffffff);
-const X_AXIS = new THREE.Vector3(1, 0, 0), THREAD_SEG = 12;
+const RED = new THREE.Color(0xff5c5c), WHITE = new THREE.Color(0xffffff);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const DONE_ESR = 0.015;   // a best error this low shows every neuron learned
+const SPARKS = 72, TRAIL = 3, SPARK_RATE = 4; // pulses in flight, points per pulse, pulses a second per teacher
 
 const neuronMaterial = new THREE.ShaderMaterial({
   uniforms: { scale: { value: 300 } },
@@ -574,27 +577,6 @@ const neuronMaterial = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
 });
 
-// Hurting neurons get their own layer with normal blending, so the red reads as red on the
-// dark background instead of a dim maroon: a hot centre, a soft red halo like the other
-// neurons' glow, and a thin ring so hurting still reads by shape as well as colour.
-const hurtMaterial = new THREE.ShaderMaterial({
-  uniforms: { scale: { value: 300 } },
-  vertexShader: neuronMaterial.vertexShader,
-  fragmentShader: `
-    varying vec3 vTint; varying float vAlpha;
-    void main() {
-      float d = length(gl_PointCoord - 0.5);
-      float core = smoothstep(0.2, 0.13, d);
-      float halo = exp(-d * d * 22.0) * 0.8;
-      float ring = smoothstep(0.035, 0.0, abs(d - 0.4)) * 0.7;
-      float a = max(max(core, halo), ring) * smoothstep(0.5, 0.44, d);
-      if (a < 0.01) discard;
-      vec3 c = mix(vTint, vec3(1.0, 0.86, 0.82), smoothstep(0.13, 0.0, d) * 0.65);
-      gl_FragColor = vec4(c, vAlpha * a);
-    }`,
-  transparent: true, depthWrite: false,
-});
-
 function fibonacciSphere(n, r) {
   const out = [], g = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < n; i++) {
@@ -604,10 +586,24 @@ function fibonacciSphere(n, r) {
   return out;
 }
 
+// A fixed pseudo-random number per neuron and purpose, so the layout is the same on every visit.
+const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+
+function pointCloud(n, renderOrder) {
+  const geo = new THREE.BufferGeometry();
+  for (const [key, w] of [["position", 3], ["tint", 3], ["size", 1], ["alpha", 1]]) {
+    geo.setAttribute(key, new THREE.BufferAttribute(new Float32Array(n * w), w));
+  }
+  const p = new THREE.Points(geo, neuronMaterial);
+  p.frustumCulled = false;
+  p.renderOrder = renderOrder;
+  return p;
+}
+
 function buildAtom(t) {
-  const arr = t.neurons.array, N = arr.length;
+  const arr = t.neurons.array, N = arr.length, nT = teachers.length;
   const group = new THREE.Group();
-  const base = new Array(N), shellOf = new Int8Array(N);
+  const base = new Array(N), shellOf = new Int8Array(N), core = new Float32Array(N), sway = new Float32Array(N * 3);
   const nShells = Math.max(...arr) + 1;
   const shellR = (a) => ATOM.shells[Math.min(a, ATOM.shells.length - 1)] + (a >= 2 ? a - 1 : 0);
   for (let a = 0; a < nShells; a++) {
@@ -615,80 +611,28 @@ function buildAtom(t) {
     const pts = fibonacciSphere(ids.length, shellR(a));
     ids.forEach((id, k) => { base[id] = pts[k]; shellOf[id] = a; });
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-  geo.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-  geo.setAttribute("size", new THREE.BufferAttribute(new Float32Array(N), 1));
-  geo.setAttribute("alpha", new THREE.BufferAttribute(new Float32Array(N), 1));
-  const points = new THREE.Points(geo, neuronMaterial);
-  points.frustumCulled = false;
-  points.renderOrder = 3;
-  group.add(points);
-  const hg = new THREE.BufferGeometry();
-  hg.setAttribute("position", geo.attributes.position);
-  hg.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(N * 3).map((_, j) => RED.toArray()[j % 3]), 3));
-  hg.setAttribute("size", new THREE.BufferAttribute(new Float32Array(N), 1));
-  hg.setAttribute("alpha", new THREE.BufferAttribute(new Float32Array(N), 1));
-  const hurtPoints = new THREE.Points(hg, hurtMaterial);
-  hurtPoints.frustumCulled = false;
-  hurtPoints.renderOrder = 6;
-  group.add(hurtPoints);
-  // A dashed red tether from each fallen neuron back to its empty place in the shell.
-  const TD = 4;
-  const tethg = new THREE.BufferGeometry();
-  tethg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * TD * 6), 3));
-  tethg.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * TD * 8), 4));
-  const tethers = new THREE.LineSegments(tethg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
-  tethers.frustumCulled = false;
-  group.add(tethers);
-  // Faint shell guides (latitude rings) that spin with their neurons, so the shells read as spheres.
-  const guides = [];
-  for (let a = 0; a < nShells; a++) {
-    const R = shellR(a), pts = [];
-    for (let k = 1; k < 8; k++) {
-      const y = R * Math.cos((k * Math.PI) / 8), rr = R * Math.sin((k * Math.PI) / 8);
-      for (let j = 0; j < 64; j++) {
-        const t0 = (j / 64) * Math.PI * 2, t1 = ((j + 1) / 64) * Math.PI * 2;
-        pts.push(new THREE.Vector3(Math.cos(t0) * rr, y, Math.sin(t0) * rr), new THREE.Vector3(Math.cos(t1) * rr, y, Math.sin(t1) * rr));
-      }
-    }
-    const gl = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: a ? 0.06 : 0.07, depthWrite: false }));
-    group.add(gl);
-    guides.push(gl);
+  for (let i = 0; i < N; i++) {
+    // In the core a neuron sits 0.2 to 1.1 units out, as a fraction of its shell radius.
+    core[i] = (0.2 + 0.9 * Math.cbrt(hash(i, 1))) / base[i].length();
+    for (let j = 0; j < 3; j++) sway[i * 3 + j] = hash(i, 2 + j) * Math.PI * 2;
   }
-  // Threads: a short curve per neuron that bows outward from the shell and fades to nothing
-  // before it reaches the teacher, so they read as filaments, not scratches.
-  const segs = THREAD_SEG - 1;
-  const tg = new THREE.BufferGeometry();
-  tg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * segs * 6), 3));
-  tg.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * segs * 8), 4));
-  const threads = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  threads.frustumCulled = false;
-  group.add(threads);
-  // Teacher anchors on a tilted orbit, with a faint orbit ring.
+  const points = pointCloud(N, 3), sparks = pointCloud(SPARKS * TRAIL, 5), anchors = pointCloud(nT, 4);
+  anchors.geometry.attributes.tint.array.set(teachers.flatMap((_, i) => new THREE.Color(TEACHER_COLORS[i % 8]).toArray()));
+  anchors.geometry.attributes.alpha.array.fill(1);
+  // The teachers ride an invisible, tilted orbit (orbit.rotation.x is the tilt; flatter on wide screens).
   const orbit = new THREE.Group();
   orbit.rotation.x = 0.42;
-  const ring = new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0, 0, ATOM.orbit, ATOM.orbit).getPoints(128).map((p) => new THREE.Vector3(p.x, 0, p.y)));
-  orbit.add(new THREE.LineLoop(ring, new THREE.LineBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.1 })));
-  group.add(orbit);
-  const ag = new THREE.BufferGeometry();
-  ag.setAttribute("position", new THREE.BufferAttribute(new Float32Array(teachers.length * 3), 3));
-  ag.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(teachers.flatMap((_, i) => new THREE.Color(TEACHER_COLORS[i % 8]).toArray())), 3));
-  ag.setAttribute("size", new THREE.BufferAttribute(new Float32Array(teachers.length).fill(2.2), 1));
-  ag.setAttribute("alpha", new THREE.BufferAttribute(new Float32Array(teachers.length).fill(1), 1));
-  const anchors = new THREE.Points(ag, neuronMaterial);
-  anchors.frustumCulled = false;
-  group.add(anchors);
+  group.add(points, sparks, anchors, orbit);
   scene.add(group);
   atom = {
-    group, points, hurtPoints, tethers, threads, orbit, anchors, base, shellOf, N, guides, wake: 1,
-    anchorPos: teachers.map(() => new THREE.Vector3()), anchorFade: new Float32Array(teachers.length).fill(1),
-    aim: { t: new Int16Array(N), state: new Int8Array(N), m: new Float32Array(N), thread: new Uint8Array(N), g: new Float32Array(N) },
-    grow: new Float32Array(N), reach: new Float32Array(N), applied: 0,
-    streak: new Int8Array(N),
-    fall: new Float32Array(N), color: Array.from({ length: N }, () => QUIET.clone()), size: new Float32Array(N).fill(0.14),
-    alpha: new Float32Array(N).fill(0.22), spin: [0, 0], phase: 0, counts: [0, 0, 0], shown: [0, 0, 0], time: 0,
+    group, points, sparks, anchors, orbit, base, shellOf, core, sway, N, wake: 1,
+    anchorLocal: teachers.map(() => new THREE.Vector3()), anchorPos: teachers.map(() => new THREE.Vector3()),
+    anchorGlow: new Float32Array(nT), due: new Float32Array(nT),
+    aim: { t: new Int16Array(N), m: new Float32Array(N), g: new Float32Array(N) },
+    grow: new Float32Array(N), flash: new Float32Array(N), best: Infinity, byTeacher: teachers.map(() => []),
+    color: Array.from({ length: N }, () => RED.clone()), size: new Float32Array(N).fill(0.5), alpha: new Float32Array(N).fill(0.6),
+    spark: { t: new Int16Array(SPARKS), n: new Int32Array(SPARKS), u: new Float32Array(SPARKS).fill(2), v: new Float32Array(SPARKS) },
+    spin: [0, 0], phase: 0, drift: 0, applied: 0, counts: [0], shown: [0],
   };
   $("viewSeg").hidden = false;
   setView(readView());
@@ -700,151 +644,140 @@ const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a
 // growth plays out instead of jumping.
 const atomQueue = [], ATOM_STEP_MS = 260;
 
-// Thresholds scale with the run: a neuron counts as helping or hurting when its effect is a
-// real fraction of a typical neuron's, and as quiet when its energy is tiny. A neuron is
-// only shown as hurting after two snapshots in a row, so one noisy reading doesn't drop it.
-// Growth: every neuron exists from the first step (the network's size is fixed), but it only
-// becomes part of the tone as it learns. `s` is how much of the target each neuron supplies;
-// an even share is 1/N, and a neuron is drawn fully grown once it supplies about that much.
-// Runs recorded before `s` existed show every neuron grown.
+// How far along the run is, from its best error so far: 0 at an error of 1, 1 at DONE_ESR.
+const progressOf = (e) => (Number.isFinite(e) && e > 0 ? Math.min(1, Math.max(0, Math.log10(Math.min(e, 1)) / Math.log10(DONE_ESR))) : 0);
+
 function atomSnapshot(s) {
+  atom.best = Math.min(atom.best, runBest);
   if (!s.neurons) return;
-  const { t, h, m } = s.neurons, N = atom.N, sup = s.neurons.s;
-  for (let i = 0; i < N; i++) atom.aim.g[i] = sup ? smooth(0.15 / N, 1 / N, sup[i]) : 1;
-  const mags = h.map(Math.abs).sort((a, b) => a - b), med = mags[Math.floor(mags.length / 2)] || 0;
-  const mmax = Math.max(...m, 1e-9), eps = 0.15 * med, quiet = 0.01 * mmax;
-  let help = 0, hurt = 0, idle = 0;
-  const helpingM = [];
+  const { t, m } = s.neurons, N = atom.N, g = atom.aim.g;
+  const lit = Math.floor(progressOf(atom.best) * N);
+  // Learned neurons stay learned; the rest learn in order of energy, strongest first.
+  const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => (g[b] >= 0.5) - (g[a] >= 0.5) || m[b] - m[a]);
+  order.forEach((i, r) => { if (r < lit) g[i] = 1; });
+  let mmax = 1e-9;
+  for (let i = 0; i < N; i++) mmax = Math.max(mmax, m[i]);
+  atom.byTeacher = teachers.map(() => []);
+  let learned = 0;
   for (let i = 0; i < N; i++) {
     atom.aim.t[i] = t[i];
-    atom.aim.m[i] = Math.sqrt(m[i] / mmax);
-    // A neuron that hasn't formed isn't part of the tone yet, so it can't be dropped from it.
-    const raw = m[i] < quiet ? 0 : h[i] > eps ? 1 : h[i] < -eps && atom.aim.g[i] >= 0.35 ? -1 : 0;
-    atom.streak[i] = raw < 0 ? Math.min(9, atom.streak[i] + 1) : 0;
-    const prev = atom.aim.state[i];
-    const st = raw < 0 ? (atom.streak[i] >= 2 ? -1 : prev === -1 ? -1 : prev) : raw;
-    atom.aim.state[i] = st;
-    if (st < 0) hurt++; else if (atom.aim.g[i] >= 0.5) { help++; if (st > 0) helpingM.push(atom.aim.m[i]); } else idle++;
+    atom.aim.m[i] = Math.sqrt(Math.max(0, m[i]) / mmax);
+    if (g[i] >= 0.5) { learned++; atom.byTeacher[t[i] % teachers.length]?.push(i); }
   }
-  // Threads only for the strongest ~40% of helping neurons.
-  helpingM.sort((a, b) => a - b);
-  const cut = helpingM.length ? helpingM[Math.floor(helpingM.length * 0.6)] : 1;
-  for (let i = 0; i < N; i++) atom.aim.thread[i] = atom.aim.state[i] > 0 && atom.aim.g[i] >= 0.5 && atom.aim.m[i] >= cut ? 1 : 0;
-  atom.counts = [help, hurt, idle];
+  atom.counts = [learned];
   lastSnapAt = performance.now();
   dirty = true;
 }
 
-const tmpColor = new THREE.Color(), tmpA = new THREE.Vector3(), tmpC = new THREE.Vector3();
-const P0 = [0, 0, 0], P1 = [0, 0, 0], ZERO8 = new Float32Array(8), SEED_SIZE = 0.14, SEED_ALPHA = 0.22;
+// A target for a pulse from teacher `ti`: one of its learned neurons, or, while it has none,
+// a neuron still in the red core.
+function sparkTarget(ti) {
+  const own = atom.byTeacher[ti];
+  if (own && own.length) return own[Math.floor(Math.random() * own.length)];
+  const red = [];
+  for (let i = 0; i < atom.N; i++) if (atom.aim.g[i] < 0.5) red.push(i);
+  return red.length ? red[Math.floor(Math.random() * red.length)] : Math.floor(Math.random() * atom.N);
+}
+
+const tmpColor = new THREE.Color(), teacherColor = new THREE.Color(), tmpA = new THREE.Vector3(), tmpC = new THREE.Vector3();
 function updateAtom(dt) {
   if (!atom) return;
   const nowMs = performance.now();
-  if (atomQueue.length && nowMs - atom.applied >= ATOM_STEP_MS) { atom.applied = nowMs; atomSnapshot(atomQueue.shift()); }
+  // With reduced motion nothing animates (frames draw only on change), so take them all at once.
+  if (reduceMotion) while (atomQueue.length) atomSnapshot(atomQueue.shift());
+  else if (atomQueue.length && nowMs - atom.applied >= ATOM_STEP_MS) { atom.applied = nowMs; atomSnapshot(atomQueue.shift()); }
   if (view !== "atom") return;
   const k = reduceMotion ? 1 : 1 - Math.exp(-dt / 400), sec = dt / 1000;
-  atom.time += sec;
-  const w = atom.wake; // eases to 0 before the monitor goes to sleep, so the spin settles instead of freezing
-  if (!reduceMotion) { atom.spin[0] += sec * 0.12 * w; atom.spin[1] -= sec * 0.07 * w; atom.phase += sec * 0.05 * w; }
+  const w = atom.wake; // eases to 0 before the monitor goes to sleep, so motion settles instead of freezing
+  const still = reduceMotion ? 0 : 1;
+  atom.spin[0] += sec * 0.08 * w * still; atom.spin[1] -= sec * 0.05 * w * still;
+  atom.phase += sec * 0.05 * w * still; atom.drift += sec * w * still;
+  // Free float: the whole sphere drifts, bobs and tumbles slowly.
+  const d = atom.drift;
+  atom.group.position.set(0.35 * Math.sin(d * 0.31), 0.3 * Math.sin(d * 0.47 + 1.3), 0.25 * Math.sin(d * 0.23 + 2.1));
+  atom.group.rotation.set(0.14 * Math.sin(d * 0.19), 0, 0.1 * Math.sin(d * 0.27 + 0.7));
+  atom.group.updateMatrixWorld();
   const nT = teachers.length;
-  const coreDist = camera.position.length();
+  const ap = atom.anchors.geometry.attributes.position.array, as = atom.anchors.geometry.attributes.size.array;
   for (let i = 0; i < nT; i++) {
-    const a = atom.phase + (2 * Math.PI * i) / nT;
-    atom.anchorPos[i].set(Math.cos(a) * ATOM.orbit, 0, Math.sin(a) * ATOM.orbit).applyAxisAngle(X_AXIS, atom.orbit.rotation.x);
-    atom.anchors.geometry.attributes.position.array.set(atom.anchorPos[i].toArray(), i * 3);
-    // Threads to a teacher behind the cloud would cross it; fade them out.
-    const behind = atom.anchorPos[i].distanceTo(camera.position) - coreDist;
-    atom.anchorFade[i] = Math.max(0, Math.min(1, 1 - behind / 3));
+    const a = atom.phase + (2 * Math.PI * i) / nT, L = atom.anchorLocal[i];
+    L.set(Math.cos(a) * ATOM.orbit, 0, Math.sin(a) * ATOM.orbit).applyAxisAngle(X_AXIS, atom.orbit.rotation.x);
+    ap[i * 3] = L.x; ap[i * 3 + 1] = L.y; ap[i * 3 + 2] = L.z;
+    atom.anchorPos[i].copy(L).applyMatrix4(atom.group.matrixWorld); // world space, for the labels
+    atom.anchorGlow[i] *= Math.exp(-sec * 6);
+    as[i] = 2.2 + 0.8 * atom.anchorGlow[i];
   }
-  atom.anchors.geometry.attributes.position.needsUpdate = true;
-  const pos = atom.points.geometry.attributes.position.array, tint = atom.points.geometry.attributes.tint.array;
-  const size = atom.points.geometry.attributes.size.array, alpha = atom.points.geometry.attributes.alpha.array;
-  const tp = atom.threads.geometry.attributes.position.array, tc = atom.threads.geometry.attributes.color.array;
-  const cos = atom.spin.map(Math.cos), sin = atom.spin.map(Math.sin);
-  atom.guides.forEach((g, a) => (g.rotation.y = -atom.spin[Math.min(a, 1)]));
-  const pulse = 1 + 0.15 * Math.sin((atom.time * Math.PI * 2) / 1.2) * w;
-  const segs = THREAD_SEG - 1, TD = 4;
-  const hsize = atom.hurtPoints.geometry.attributes.size.array, halpha = atom.hurtPoints.geometry.attributes.alpha.array;
-  const thp = atom.tethers.geometry.attributes.position.array, thc = atom.tethers.geometry.attributes.color.array;
+  const P = atom.points.geometry.attributes;
+  const pos = P.position.array, tint = P.tint.array, size = P.size.array, alpha = P.alpha.array;
+  const cos = atom.spin.map(Math.cos), sin = atom.spin.map(Math.sin), ft = d * 0.8;
   for (let i = 0; i < atom.N; i++) {
-    const st = atom.aim.state[i], sh = Math.min(atom.shellOf[i], 1), b = atom.base[i];
-    // Sinking is slower than recovering, so a dropped neuron reads as a decision.
-    atom.fall[i] += ((st < 0 ? 1 : 0) - atom.fall[i]) * (st < 0 ? k * 0.45 : k);
-    const f = atom.fall[i];
-    const x = b.x * cos[sh] - b.z * sin[sh], z = b.x * sin[sh] + b.z * cos[sh];
-    const out = 1 + 0.22 * f;
-    pos[i * 3] = x * out; pos[i * 3 + 1] = b.y * out - 2.2 * f; pos[i * 3 + 2] = z * out;
-    // The thread reaches out from the teacher first; the neuron grows as it arrives.
-    const ga = atom.aim.g[i];
-    atom.reach[i] += (ga - atom.reach[i]) * (ga > atom.reach[i] ? k * 0.55 : k);
-    atom.grow[i] += (Math.min(ga, atom.reach[i]) - atom.grow[i]) * k;
-    const gr = atom.grow[i];
-    const goalColor = st < 0 ? RED : st > 0 ? tmpColor.set(TEACHER_COLORS[atom.aim.t[i] % 8]).lerp(WHITE, 0.12).lerp(QUIET, 1 - gr) : QUIET;
-    atom.color[i].lerp(goalColor, k);
-    tint.set([atom.color[i].r, atom.color[i].g, atom.color[i].b], i * 3);
-    const full = st > 0 ? 0.42 + 1.1 * atom.aim.m[i] : st < 0 ? 0.6 : 0.32;
-    const goalSize = st < 0 ? full : SEED_SIZE + (full - SEED_SIZE) * gr;
-    atom.size[i] += (goalSize - atom.size[i]) * k;
-    size[i] = atom.size[i];
-    const goalAlpha = st < 0 ? 0.3 : SEED_ALPHA + ((st > 0 ? 0.95 : 0.45) - SEED_ALPHA) * gr;
-    atom.alpha[i] += (goalAlpha - atom.alpha[i]) * k;
-    alpha[i] = atom.alpha[i] * (1 - f * 0.8);
-    // The hurting layer takes over as the neuron falls: solid red, ring, pulsing size.
-    hsize[i] = 1.35 * pulse;
-    halpha[i] = f;
-    const hx = b.x * cos[sh] - b.z * sin[sh], hz = b.x * sin[sh] + b.z * cos[sh];
-    for (let s = 0; s < TD; s++) {
-      const u0 = s / TD, u1 = (s + 0.62) / TD, o = i * TD + s;
-      thp.set([hx + (pos[i * 3] - hx) * u0, b.y + (pos[i * 3 + 1] - b.y) * u0, hz + (pos[i * 3 + 2] - hz) * u0,
-               hx + (pos[i * 3] - hx) * u1, b.y + (pos[i * 3 + 1] - b.y) * u1, hz + (pos[i * 3 + 2] - hz) * u1], o * 6);
-      const ta2 = 0.35 * f;
-      thc.set([1, 0.42, 0.42, ta2, 1, 0.42, 0.42, ta2], o * 8);
-    }
-    // Thread: a curve from the teacher's anchor, bowing outward, to the neuron. While a neuron
-    // forms, its thread reaches out from the teacher with a bright tip; once formed, only the
-    // strongest helpers keep a faint thread, brightest at the neuron's end.
-    const ti = atom.aim.t[i] % nT, anc = atom.anchorPos[ti];
-    const vis = (1 - f) * atom.anchorFade[ti];
-    const growing = Math.min(1, Math.max(0, (ga - atom.reach[i]) * 5)) * vis;
-    const keep = atom.aim.thread[i] ? vis * Math.min(1, atom.reach[i] * 1.5) : 0;
-    const ta = keep * (0.04 + 0.18 * atom.aim.m[i]), tEnd = keep * 0.04;
-    const reach = atom.reach[i], c = tmpColor.set(TEACHER_COLORS[ti % 8]);
-    tmpA.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-    tmpC.copy(tmpA).multiplyScalar(1.35);
-    const at = (u, out) => {
-      const w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u; // u = 0 at the teacher, 1 at the neuron
-      out[0] = w0 * anc.x + w1 * tmpC.x + w2 * tmpA.x; out[2] = w0 * anc.z + w1 * tmpC.z + w2 * tmpA.z;
-      out[1] = Math.max(w0 * anc.y + w1 * tmpC.y + w2 * tmpA.y, Math.min(tmpA.y, anc.y) - 0.6); // no drooping loops
-    };
-    const lit = (u) => {
-      const tip = reach > 0.001 ? Math.pow(Math.min(1, u / reach), 3) : 0;
-      return Math.max(tEnd + (ta - tEnd) * u, growing * (0.06 + 0.7 * tip));
-    };
-    for (let sg = 0; sg < segs; sg++) {
-      const u0 = sg / segs, u1 = Math.min((sg + 1) / segs, reach), o = i * segs + sg;
-      if (u0 >= reach || (ta < 0.002 && growing < 0.002)) { tc.set(ZERO8, o * 8); continue; }
-      at(u0, P0); at(u1, P1);
-      tp.set([P0[0], P0[1], P0[2], P1[0], P1[1], P1[2]], o * 6);
-      const hot = growing * Math.pow(Math.min(1, u1 / Math.max(reach, 1e-3)), 6); // the tip runs whiter
-      tc.set([c.r, c.g, c.b, lit(u0), c.r + (1 - c.r) * hot * 0.6, c.g + (1 - c.g) * hot * 0.6, c.b + (1 - c.b) * hot * 0.6, lit(u1)], o * 8);
+    const sh = Math.min(atom.shellOf[i], 1), b = atom.base[i], o = i * 3, sw = atom.sway;
+    atom.grow[i] += (atom.aim.g[i] - atom.grow[i]) * (reduceMotion ? 1 : k * 0.5);
+    const gr = atom.grow[i], out = atom.core[i] + (1 - atom.core[i]) * smooth(0, 1, gr);
+    // Each neuron also drifts a little on its own, more while it is still in the core.
+    const amp = (0.08 + 0.14 * (1 - gr)) * still;
+    pos[o] = (b.x * cos[sh] - b.z * sin[sh]) * out + amp * Math.sin(ft + sw[o]);
+    pos[o + 1] = b.y * out + amp * Math.sin(ft * 1.1 + sw[o + 1]);
+    pos[o + 2] = (b.x * sin[sh] + b.z * cos[sh]) * out + amp * Math.sin(ft * 0.9 + sw[o + 2]);
+    teacherColor.set(TEACHER_COLORS[atom.aim.t[i] % 8]).lerp(WHITE, 0.12);
+    atom.color[i].lerp(tmpColor.copy(RED).lerp(teacherColor, smooth(0.15, 0.85, gr)), k);
+    tint[o] = atom.color[i].r; tint[o + 1] = atom.color[i].g; tint[o + 2] = atom.color[i].b;
+    atom.flash[i] *= Math.exp(-sec * 5);
+    atom.size[i] += (0.5 + (1.1 * atom.aim.m[i]) * gr - atom.size[i]) * k;
+    size[i] = atom.size[i] * (1 + 0.6 * atom.flash[i]);
+    atom.alpha[i] += (0.75 + 0.2 * gr - atom.alpha[i]) * k;
+    alpha[i] = Math.min(1, atom.alpha[i] + 0.4 * atom.flash[i]);
+  }
+  // Pulses: each teacher keeps firing at its neurons. A pulse is a short comet of points along a
+  // curve that bows outward, and lights up the neuron it reaches.
+  const sp = atom.spark, Q = atom.sparks.geometry.attributes;
+  const spos = Q.position.array, stint = Q.tint.array, ssize = Q.size.array, salpha = Q.alpha.array;
+  if (nT && still) {
+    for (let ti = 0; ti < nT; ti++) {
+      atom.due[ti] = Math.min(atom.due[ti] + sec * SPARK_RATE * w, 3);
+      while (atom.due[ti] >= 1) {
+        atom.due[ti] -= 1;
+        const slot = sp.u.findIndex((u) => u >= 1);
+        if (slot < 0) break;
+        sp.t[slot] = ti; sp.n[slot] = sparkTarget(ti); sp.u[slot] = 0; sp.v[slot] = 0.7 + 0.4 * Math.random();
+        atom.anchorGlow[ti] = 1;
+      }
     }
   }
-  for (const key of ["position", "tint", "size", "alpha"]) atom.points.geometry.attributes[key].needsUpdate = true;
-  atom.hurtPoints.geometry.attributes.size.needsUpdate = atom.hurtPoints.geometry.attributes.alpha.needsUpdate = true;
-  atom.tethers.geometry.attributes.position.needsUpdate = atom.tethers.geometry.attributes.color.needsUpdate = true;
-  atom.threads.geometry.attributes.position.needsUpdate = true;
-  atom.threads.geometry.attributes.color.needsUpdate = true;
-  neuronMaterial.uniforms.scale.value = hurtMaterial.uniforms.scale.value = 300 * renderer.getPixelRatio() * ((free ? free.H : canvas.clientHeight) / 780);
-  // Counts ease toward the latest snapshot instead of jumping.
-  let changed = false;
-  for (let j = 0; j < 3; j++) {
-    const next = atom.shown[j] + (atom.counts[j] - atom.shown[j]) * k;
-    if (Math.round(next) !== Math.round(atom.shown[j])) changed = true;
-    atom.shown[j] = Math.abs(atom.counts[j] - next) < 0.5 ? atom.counts[j] : next;
+  for (let s = 0; s < SPARKS; s++) {
+    const live = sp.u[s] < 1;
+    if (live) {
+      sp.u[s] += sec * sp.v[s];
+      if (sp.u[s] >= 1) atom.flash[sp.n[s]] = 1;
+    }
+    const ti = nT ? sp.t[s] % nT : 0, anc = nT ? atom.anchorLocal[ti] : tmpC.set(0, 0, 0), n = sp.n[s] * 3;
+    tmpA.set(pos[n], pos[n + 1], pos[n + 2]);
+    tmpC.copy(anc).add(tmpA).multiplyScalar(0.65);
+    tmpC.y += 1.2;
+    teacherColor.set(TEACHER_COLORS[ti % 8]).lerp(WHITE, 0.35);
+    // Fades out with the wake easing, so no pulse is left hanging in mid-air when drawing stops.
+    const fade = !live ? 0 : Math.min(1, w * 3) * Math.min(1, sp.u[s] * 8) * (sp.u[s] > 0.88 ? (1 - sp.u[s]) / 0.12 : 1);
+    for (let j = 0; j < TRAIL; j++) {
+      const o = s * TRAIL + j, u = Math.max(0, Math.min(1, sp.u[s] - j * 0.045));
+      const w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
+      spos[o * 3] = w0 * anc.x + w1 * tmpC.x + w2 * tmpA.x;
+      spos[o * 3 + 1] = w0 * anc.y + w1 * tmpC.y + w2 * tmpA.y;
+      spos[o * 3 + 2] = w0 * anc.z + w1 * tmpC.z + w2 * tmpA.z;
+      stint[o * 3] = teacherColor.r; stint[o * 3 + 1] = teacherColor.g; stint[o * 3 + 2] = teacherColor.b;
+      ssize[o] = 0.6 - 0.16 * j;
+      salpha[o] = fade * (1 - j * 0.3);
+    }
   }
+  for (const p of [atom.points, atom.sparks, atom.anchors]) {
+    for (const key of ["position", "tint", "size", "alpha"]) p.geometry.attributes[key].needsUpdate = true;
+  }
+  neuronMaterial.uniforms.scale.value = 300 * renderer.getPixelRatio() * ((free ? free.H : canvas.clientHeight) / 780);
+  // The count eases toward the latest snapshot instead of jumping.
+  const next = atom.shown[0] + (atom.counts[0] - atom.shown[0]) * k;
+  const changed = Math.round(next) !== Math.round(atom.shown[0]);
+  atom.shown[0] = Math.abs(atom.counts[0] - next) < 0.5 ? atom.counts[0] : next;
   if (changed || !$("neuronCounts").textContent) {
-    const [a, b2] = atom.shown.map(Math.round);
-    $("neuronCounts").textContent = `${atom.N} neurons · ${a} formed · ${b2} hurting`;
+    $("neuronCounts").textContent = `${atom.N} neurons · ${Math.round(atom.shown[0])} learned`;
   }
 }
 
@@ -1061,6 +994,7 @@ function renderHud(d) {
   $("phase").className = "pill " + (s.live ? "live" : s.phase);
   $("sStep").textContent = p.phase === "training" || p.step ? `${(p.step || 0).toLocaleString()} / ${(p.steps || 0).toLocaleString()}` : p.phase === "rendering" ? `amps ${p.rendered || 0}/${p.teachers || "?"}` : "—";
   const best = d.report ? d.report.best_mean_val_esr : p.best;
+  if (typeof best === "number" && best > 0) runBest = Math.min(runBest, best);
   $("sBest").textContent = fmtEsr(best);
   const [bq, bt] = quality(best);
   $("sBestQ").className = "q " + bq; $("sBestQ").textContent = bt;
