@@ -200,6 +200,9 @@ def prepare(r: dict, run_dir: Path) -> dict:
             tv = sum(wi * y for wi, y in zip(w, yv))
         fix = np.float32(10 ** ((r["target_rms_db"] - rms_db(t)) / 20)) if r["normalize_loudness"] else 1.0
         targets, val_targets = [t * fix], [tv * fix]
+        # Each amp alone, level-matched and aligned: the Listen menu's other A choices. One amp
+        # alone is the target already.
+        val_sources = yv if len(jobs) > 1 else []
         for j, wi in zip(jobs, w):
             j["mix_weight"] = float(wi)
         # The monitor shows each teacher on the same short excerpt as the target, scaled so
@@ -212,23 +215,25 @@ def prepare(r: dict, run_dir: Path) -> dict:
                                           for j, g, y in zip(jobs, goal, ys)])
     else:
         targets, val_targets, excerpt = ys, yv, None
+        val_sources = []  # a morph run's targets already are the amps
     for j in jobs:
         j.pop("info")
         if j["band_weights"] is None:
             j.pop("band_weights")
 
-    def render_targets(xc: np.ndarray, ctag: str, workers: int | None = None) -> list[np.ndarray]:
-        """The run's target(s) on another input, made the same way as the training targets."""
+    def render_targets(xc: np.ndarray, ctag: str, workers: int | None = None) -> tuple[list, list]:
+        """The run's target(s) on another input, made the same way as the training targets, and
+        (mix runs) each amp alone at the same level."""
         yc = [y * g for y, g in zip(T.render_many(jobs, xc, cache, ctag, workers=workers), gains)]
         if offsets:
             yc = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(yc, offsets)]
         if not mix:
-            return yc
+            return yc, []
         tc = S.band_mix(yc, *bands)[0] if bands else sum(wi * y for wi, y in zip(w, yc))
-        return [tc * fix]
+        return [tc * fix], (yc if len(jobs) > 1 else [])
 
-    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt,
-                render_targets=render_targets)
+    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, val_sources=val_sources, jobs=jobs,
+                excerpt=excerpt, render_targets=render_targets)
 
 
 def listen_clips(r: dict) -> list[dict]:
@@ -289,7 +294,7 @@ def listening_targets(r: dict, data: dict, n_tones: int, workers=lambda: None) -
     over it gives the whole machine). The scoring DI reuses its validation render: teachers
     are causal, so the first seconds of the full render are the clip's render."""
     n = LISTEN_SECONDS * RATE
-    per_clip = 1 + 2 * n_tones
+    per_clip = 1 + 2 * n_tones + len(data["val_sources"])
     scoring = None
     if r.get("validation_input"):
         try:
@@ -308,34 +313,45 @@ def listening_targets(r: dict, data: dict, n_tones: int, workers=lambda: None) -
                 raise ValueError("it is shorter than half a second")
             if reuse:
                 targets = [t[:n].copy() for t in data["val_targets"]]
+                sources = [y[:n].copy() for y in data["val_sources"]]
             else:
                 print(f"Rendering the listening clip {c['name']}...", flush=True)
-                targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}", workers())
+                targets, sources = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}", workers())
         except Exception as e:  # one bad clip must not cost the run its other previews
             print(f"Skipping the listening clip {c['name']}: {e}", flush=True)
             continue
-        out.append(dict(c, x=xc, targets=targets))
+        out.append(dict(c, x=xc, targets=targets, sources=sources))
     return out
 
 
-def write_listening(run_dir: Path, clips: list[dict], model, device, labels: list[str], mixes) -> list[dict]:
+def write_listening(run_dir: Path, clips: list[dict], model, device, labels: list[str], mixes,
+                    source_labels: list[str] = ()) -> list[dict]:
     """Preview WAVs for every listening clip: the dry clip, then per tone the target (A) and the
-    student (B) at the same level. Returns the manifest the dashboard's Listen menu reads."""
+    student (B) at the same level, and (mix runs) each amp alone, so any of them can be A.
+    Returns the manifest the dashboard's Listen menu reads."""
     out = []
     for c in clips:
         k = f"c{len(out) + 1}"
         xc = c["x"]
+        sources = c.get("sources") or []
         entry = dict(name=c["name"], own=c["own"], input=f"preview-{k}-input.wav", tones=[])
         write_wav16(run_dir / entry["input"], xc)
-        for i, (label, t) in enumerate(zip(labels, c["targets"])):
-            y = predict(model, xc, mixes[i], device)
-            # A and B get the same gain, and only if they would clip, so the comparison stays fair.
-            peak = float(max(np.abs(t).max(), np.abs(y).max()))
-            g = 0.98 / peak if peak > 0.98 else 1.0
+        ys = [predict(model, xc, mixes[i], device) for i in range(len(c["targets"]))]
+        # Everything compared on this clip gets one gain, and only if something would clip, so
+        # the comparison stays fair.
+        peak = float(max(float(np.abs(v).max()) for v in [*c["targets"], *ys, *sources]))
+        g = 0.98 / peak if peak > 0.98 else 1.0
+        for i, (label, t, y) in enumerate(zip(labels, c["targets"], ys)):
             files = dict(label=label, teacher=f"preview-{k}-t{i + 1}-teacher.wav", student=f"preview-{k}-t{i + 1}-student.wav")
             write_wav16(run_dir / files["teacher"], t * g)
             write_wav16(run_dir / files["student"], y * g)
             entry["tones"].append(files)
+        if sources:
+            entry["sources"] = []
+            for i, (label, y) in enumerate(zip(source_labels, sources)):
+                f = f"preview-{k}-s{i + 1}.wav"
+                write_wav16(run_dir / f, y * g)
+                entry["sources"].append(dict(label=label, file=f))
         out.append(entry)
     return out
 
@@ -451,7 +467,8 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
         print(f"Skipping the listening clips: {e!r}", flush=True)
         clips = []
     listen = write_listening(run_dir, clips, model, device, labels,
-                             [eye[i].tolist() if morph else None for i in range(len(labels))])
+                             [eye[i].tolist() if morph else None for i in range(len(labels))],
+                             [j["label"] for j in data["jobs"]])
     report = dict(name=name, mode=r["mode"], student=r["student"], device=str(device),
                   best_mean_val_esr=best[0], teachers=data["jobs"], log=log, listen=listen,
                   recipe={k: v for k, v in r.items() if not k.startswith("_")})
