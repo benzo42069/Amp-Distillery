@@ -105,7 +105,8 @@ def test_upload_validates_and_lists(client, user, tmp_path):
     lib = client.get("/api/library", headers=h).json()
     assert len(lib) == 1 and lib[0]["path"] == r.json()["id"] and lib[0]["pack"] == "Your uploads"
     assert lib[0]["file"] == "My Amp" and lib[0]["architecture"] == "WaveNet"
-    assert upload(client, h, "copy.nam", nam_bytes("My Amp")).json() == dict(ok=True, id=r.json()["id"], duplicate=True)
+    assert upload(client, h, "copy.nam", nam_bytes("My Amp")).json() == dict(ok=True, id=r.json()["id"], duplicate=True,
+                                                                          existing_name="My Amp.nam")
     d = upload(client, h, "guitar.wav", wav_bytes(tmp_path, 2.0), kind="di").json()
     sig = client.get("/api/signals", headers=h).json()
     assert [x["id"] for x in sig["uploads"]] == [d["id"]] and abs(sig["uploads"][0]["duration_s"] - 2.0) < 0.01
@@ -296,7 +297,8 @@ def test_full_run_charges_steps_done(client, services, user, dburi):
     assert row["status"] == "done" and row["steps_done"] == 1500 and row["job_token_hash"] is None
     assert row["outputs"] == ["first.nam", "report.json"]  # the preview never arrived
     assert bal(dburi, uid) == 34000 - (1500 + 2000)
-    assert sql(dburi, "select count(*) from run_snapshots where run_id = %s", (run_id,))[0][0] == 0
+    # Snapshots stay so the monitor can replay a finished run (the output sweep clears them).
+    assert sql(dburi, "select count(*) from run_snapshots where run_id = %s", (run_id,))[0][0] == 10
     detail = client.get("/api/runs/first", headers=h).json()
     assert detail["files"] == ["first.nam"] and "/secret/" not in json.dumps(detail)
     assert detail["report"]["best_mean_val_esr"] == 0.015
@@ -377,7 +379,8 @@ def test_watchdog_fails_and_releases(client, services, user, dburi, case):
     uid, h = user
     run_id, token, _ = started(client, services, user, steps=2000)
     if case == "never_started":
-        sql(dburi, "update runs set status = 'starting', started_at = now() - interval '16 minutes' where id = %s", (run_id,))
+        sql(dburi, "update runs set status = 'starting', started_at = now() - interval '16 minutes', "
+                   "progress = '{\"gpu_retries\": 1}' where id = %s", (run_id,))  # already retried once
     elif case == "went_quiet":
         sql(dburi, "update runs set last_progress_at = now() - interval '11 minutes' where id = %s", (run_id,))
     else:
@@ -389,6 +392,19 @@ def test_watchdog_fails_and_releases(client, services, user, dburi, case):
     # The worker turns up late: nothing changes.
     assert worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam"]).status_code == 403
     assert bal(dburi, uid) == 34000
+
+
+def test_watchdog_requeues_once_when_no_gpu(client, services, user, dburi):
+    """The first time a run waits too long for a GPU it goes back in the queue, credits still held."""
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    sql(dburi, "update runs set status = 'starting', started_at = now() - interval '16 minutes' where id = %s", (run_id,))
+    did = R.watchdog_once(services.db, services.gpu)
+    assert any("requeued" in d for d in did), did
+    row = run_row(dburi, run_id)
+    assert row["status"] == "queued" and row["progress"] == {"gpu_retries": 1}
+    assert services.gpu.cancelled == ["job-1"] and bal(dburi, uid) == 34000 - 4000
+    assert "GPUs are busy" in client.get("/api/runs/first", headers=h).json()["log"]
 
 
 def test_watchdog_leaves_healthy_runs(client, services, user, dburi):
@@ -456,8 +472,9 @@ def test_ledger_matches_profile_math(client, services, user, dburi):
 def test_hosted_pages(client):
     for path in ("/app", "/app.html", "/monitor"):
         r = client.get(path)
-        assert r.status_code == 200 and "hosted-boot.js" in r.text and "DISTILL_HOSTED" in r.text, path
-    assert client.get("/hosted-boot.js").status_code == 200
+        assert r.status_code == 200 and "hosted-boot.js" in r.text and "<script>" not in r.text, path
+    boot = client.get("/hosted-boot.js")
+    assert boot.status_code == 200 and "window.DISTILL_HOSTED = true" in boot.text
     assert client.post("/api/export", json={}).status_code == 401
 
 
@@ -510,7 +527,7 @@ def test_worker_numbers_are_clamped(client, services, user, dburi):
     worker(client, "done", run_id, token, ok=True, steps_done=-100000, files=["first.nam"])
     row = run_row(dburi, run_id)
     assert row["status"] == "done" and row["steps_done"] == 0
-    assert bal(dburi, uid) == 34000 - 2000  # the per-model part only; never a credit
+    assert bal(dburi, uid) == 34000  # nothing trained, nothing charged; never a credit
 
 
 def test_output_names_must_match_exactly(client, services, user):

@@ -1,6 +1,7 @@
-// Sign-in for the hosted site. Supabase Auth runs Google, Apple and the emailed link + code;
+// Sign-in for the hosted site. Supabase Auth runs Google, Apple, email + password and the emailed code;
 // our API only ever sees the session token, sent as a Bearer header on every call.
-const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";
+// Served from our own origin (no CDN): the CSP allows scripts from this site only.
+const SUPABASE_JS = "/static/vendor/supabase-2.45.4.min.js";
 
 let _client = null, _config = null;
 
@@ -59,6 +60,46 @@ export async function signInWith(provider) {  // "google" | "apple"
   if (error) throw error;
 }
 
+// Email and password. With "Confirm email" on in Supabase, signUp returns no session until the
+// emailed link is opened; the caller shows "Check your email" in that case.
+export async function signUp(email, password) {
+  // The link lands on the sign-in page: in this browser it signs straight in (and moves on to
+  // the app); opened in another browser it says the email is confirmed and asks to sign in.
+  const { data, error } = await (await supa()).auth.signUp({
+    email, password, options: { emailRedirectTo: location.origin + "/?from=confirm" },
+  });
+  if (error) throw error;
+  // An existing, confirmed address comes back as a user with no identities (Supabase hides
+  // whether the address is registered). Treat it as "sign in instead".
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error("User already registered");
+  }
+  return { session: data.session };
+}
+
+export async function signInPassword(email, password) {
+  const { error } = await (await supa()).auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+export async function resendConfirm(email) {
+  const { error } = await (await supa()).auth.resend({
+    type: "signup", email, options: { emailRedirectTo: location.origin + "/?from=confirm" },
+  });
+  if (error) throw error;
+}
+
+export async function resetPassword(email) {
+  const { error } = await (await supa()).auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/reset.html" });
+  if (error) throw error;
+}
+
+export async function updatePassword(password) {
+  const { error } = await (await supa()).auth.updateUser({ password });
+  if (error) throw error;
+}
+
+// A one-time code (and link) by email: the fallback for people who'd rather not use a password.
 export async function emailLink(email) {
   const { error } = await (await supa()).auth.signInWithOtp({
     email, options: { emailRedirectTo: location.origin + "/app.html", shouldCreateUser: true },

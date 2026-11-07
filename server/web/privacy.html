@@ -51,7 +51,8 @@
     <ul>
       <li><b>Supabase</b>: database, sign-in and file storage.</li>
       <li><b>RunPod</b>: the GPUs that train your runs. Workers download your files for a run and upload the
-        result; nothing is kept there afterwards.</li>
+        result. A worker may keep a temporary cache of rendered audio between runs to save time; it isn't
+        linked to your account and is wiped when the worker shuts down.</li>
       <li><b>Lemon Squeezy</b>: payments, tax and receipts, as merchant of record.</li>
       <li><b>Cloudflare</b>: DNS and network protection.</li>
       <li><b>Our email provider</b>: sign-in links and codes.</li>

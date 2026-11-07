@@ -158,7 +158,8 @@ def test_healthz_reports_a_stalled_dispatcher(client, services):
 def test_healthz_counts_quiet_runs(client, services, user, dburi):
     run_id, token, _ = started(client, services, user)
     sql(dburi, "update runs set last_progress_at = now() - interval '6 minutes' where id = %s", (run_id,))
-    assert client.get("/healthz").json()["quiet_runs"] == 1
+    services.settings.health_key = "k" * 32  # the counts are for the uptime monitor only
+    assert client.get("/healthz", headers={"x-health-key": "k" * 32}).json()["quiet_runs"] == 1
 
 
 # ---------- rate limits and headers ----------

@@ -19,7 +19,7 @@ from fastapi import HTTPException, Request
 
 # rule: (burst, refill per minute)
 RULES = {
-    "upload": (30, 30),      # per user
+    "upload": (30, 60),      # per user: a 30-file drop goes through, then one a second (UPLOAD_SLOTS caps memory)
     "train": (10, 10),       # per user
     "checkout": (10, 5),     # per user
     "account": (5, 2),       # per user
@@ -27,6 +27,13 @@ RULES = {
     "worker": (1200, 3000),  # per IP, /worker/* (a worker posts once a second; workers may share RunPod egress IPs)
 }
 MAX_KEYS = 50_000
+
+
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host in ("testclient", "localhost")  # Starlette's test client
 
 
 class Limiter:
@@ -53,8 +60,11 @@ class Limiter:
 
 
 def client_ip(request: Request) -> str:
-    """The caller's IP (behind Cloudflare, from CF-Connecting-IP); IPv6 as its /64."""
-    raw = (request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "") or "?").strip()
+    """The caller's IP; IPv6 as its /64. CF-Connecting-IP is only believed when the connection
+    comes from this machine (cloudflared), so a direct caller can't pick its own IP."""
+    peer = request.client.host if request.client else ""
+    cf = request.headers.get("cf-connecting-ip") if _is_loopback(peer) else None
+    raw = (cf or peer or "?").strip()
     try:
         ip = ipaddress.ip_address(raw)
     except ValueError:

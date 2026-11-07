@@ -124,11 +124,30 @@ def test_events_that_add_nothing(pay_client, buyer, payload_change, result):
 def test_test_mode_orders_count_only_when_testing(pay_client, services, buyer):
     uid, h = buyer
     services.settings.lemonsqueezy_test_mode = True
+    services.settings.test_buyers = frozenset({uid})
     from server.app import create_app
     from fastapi.testclient import TestClient
     with TestClient(create_app(services)) as c:
         assert send(c, order(uid, test=True)).json()["result"] == "credited"
     assert balance(pay_client, h) == 84000
+
+
+def test_test_mode_sells_only_to_test_buyers(pay_client, services, buyer, make_user):
+    """S1: with the public test card, a test-mode store must not credit or sell to anyone else."""
+    uid, h = buyer
+    other, h2 = make_user("stranger@example.com")
+    services.settings.lemonsqueezy_test_mode = True
+    services.settings.test_buyers = frozenset({uid})
+    from server.app import create_app
+    from fastapi.testclient import TestClient
+    with TestClient(create_app(services)) as c:
+        assert c.get("/api/packs").json()["on_sale"] is False
+        assert c.get("/api/packs", headers=h2).json()["on_sale"] is False
+        assert c.get("/api/packs", headers=h).json()["on_sale"] is True
+        assert c.post("/api/checkout", headers=h2, json={"pack": "starter"}).status_code == 503
+        assert c.post("/api/checkout", headers=h, json={"pack": "starter"}).status_code == 200
+        assert send(c, order(other, test=True)).json()["result"] == "test event from a non-tester ignored"
+    assert balance(pay_client, h2) == 34000
 
 
 def test_full_refund_takes_the_credits_back(pay_client, buyer):

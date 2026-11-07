@@ -45,6 +45,21 @@ class Settings:
     # 1 while testing: checkouts are made in test mode and test-mode orders add credits.
     # Leave unset in production, where test-mode orders are stored but add nothing.
     lemonsqueezy_test_mode: bool = field(default_factory=lambda: _env("LEMONSQUEEZY_TEST_MODE") == "1")
+    # In test mode only these user ids (comma separated) see the packs, get test checkouts and
+    # are credited for test orders; for anyone else buying stays off. Empty means nobody.
+    test_buyers: frozenset = field(default_factory=lambda: frozenset(
+        u.strip() for u in _env("TEST_BUYERS").split(",") if u.strip()))
+    # Social sign-in buttons to show ("google,apple"); only list providers switched on in Supabase.
+    auth_providers: frozenset = field(default_factory=lambda: frozenset(
+        p.strip().lower() for p in _env("AUTH_PROVIDERS").split(",") if p.strip() in ("google", "apple")))
+    # The RunPod endpoint's execution timeout in seconds; runs that couldn't finish inside it are
+    # refused. 0 = not checked. Keep it equal to the endpoint's setting.
+    runpod_timeout_s: int = field(default_factory=lambda: int(_env("RUNPOD_TIMEOUT_S", "0")))
+    # /healthz shows its counts only to a caller sending this in X-Health-Key (empty: never).
+    health_key: str = field(default_factory=lambda: _env("HEALTH_KEY"))
+    # GPU spend brake: no new run is dispatched once runs started in the last 24 hours add up to
+    # this many steps (about 28 steps/s, so 1,000,000 is ~10 GPU hours). 0 turns it off.
+    max_daily_steps: int = field(default_factory=lambda: int(_env("MAX_DAILY_STEPS", "1000000")))
 
     # Development only: /dev/sign-in hands out tokens with no email check. Never with a real project.
     rate_limits: bool = field(default_factory=lambda: _env("RATE_LIMITS", "1") == "1")

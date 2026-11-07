@@ -81,7 +81,12 @@ def delete_account(db, storage, auth_admin, user_id: str) -> dict:
             try:
                 storage.delete(bucket, paths[i:i + 100])
             except Exception as e:  # keep going: the user asked for their account to go
-                print(f"ALERT account delete {user_id}: storage delete failed: {e!r}", flush=True)
+                print(f"ALERT account delete {user_id}: storage delete failed, will retry: {e!r}", flush=True)
+                try:
+                    _queue_deletes(db, bucket, paths[i:i + 100], repr(e))
+                except Exception as q:  # e.g. the pending_deletes migration isn't applied yet
+                    print(f"ALERT account delete {user_id}: could not queue {len(paths[i:i + 100])} "
+                          f"{bucket} paths for retry: {q!r}", flush=True)
     auth_admin.delete_user(user_id)
     return dict(cancelled=cancelled, uploads=len(upload_paths), outputs=len(output_paths))
 
@@ -135,8 +140,44 @@ def sweep_outputs(db, storage, days: int = OUTPUT_DAYS) -> int:
         except Exception as e:
             print(f"ALERT output sweep {r['id']}: {e!r}", flush=True)
             continue
-        db.one("update runs set outputs = '[]', outputs_expired_at = now() where id = %s returning id", (r["id"],))
+        with db.tx() as c:
+            c.execute("delete from run_snapshots where run_id = %s", (r["id"],))
+            c.execute("update runs set outputs = '[]', outputs_expired_at = now() where id = %s", (r["id"],))
         done += 1
+    return done
+
+
+def _queue_deletes(db, bucket: str, paths: list[str], error: str) -> None:
+    """Remember files whose delete failed, so sweep_pending_deletes retries them."""
+    with db.tx() as c:
+        for path in paths:
+            c.execute("insert into pending_deletes (bucket, path, last_error) values (%s, %s, %s) "
+                      "on conflict (bucket, path) do update set last_error = excluded.last_error",
+                      (bucket, path, error[:500]))
+
+
+def sweep_pending_deletes(db, storage) -> int:
+    """Retry storage deletes that failed during account deletion. Returns how many went through."""
+    try:
+        rows = db.all("select id, bucket, path from pending_deletes order by id limit %s", (SWEEP_BATCH,))
+    except Exception as e:  # the table is missing until its migration is applied
+        print(f"ALERT pending delete sweep skipped: {e!r}", flush=True)
+        return 0
+    done = 0
+    for bucket in sorted({r["bucket"] for r in rows}):
+        batch = [r for r in rows if r["bucket"] == bucket]
+        for i in range(0, len(batch), 100):
+            part = batch[i:i + 100]
+            ids = [r["id"] for r in part]
+            try:
+                storage.delete(bucket, [r["path"] for r in part])
+            except Exception as e:
+                db.one("update pending_deletes set tries = tries + 1, last_error = %s where id = any(%s) returning 1",
+                       (repr(e)[:500], ids))
+                print(f"ALERT pending delete retry failed ({len(part)} files): {e!r}", flush=True)
+                continue
+            db.one("delete from pending_deletes where id = any(%s) returning 1", (ids,))
+            done += len(part)
     return done
 
 

@@ -28,50 +28,46 @@
       </div>
     </div>
     <div class="panel signin" id="signin">
-      <div class="panel-head"><h2>Sign in or create an account</h2></div>
-      <button class="ghost" id="google" type="button">Continue with Google</button>
-      <button class="ghost apple" id="apple" type="button">Continue with Apple</button>
-      <div class="or">or get a login link and code by email</div>
-      <form id="emailForm" class="signin">
-        <input type="email" id="email" required autocomplete="email" placeholder="you@example.com" aria-label="Email address">
-        <button class="primary" type="submit">Email me a login link</button>
-      </form>
+      <div class="auth-tabs" role="tablist" aria-label="Account">
+        <button type="button" role="tab" id="tabUp" aria-selected="true" aria-controls="signin">Create account</button>
+        <button type="button" role="tab" id="tabIn" aria-selected="false" aria-controls="signin">Sign in</button>
+      </div>
+      <div id="authMain" class="signin">
+        <button class="ghost" id="google" type="button" hidden>Continue with Google</button>
+        <button class="ghost apple" id="apple" type="button" hidden>Continue with Apple</button>
+        <div class="or" id="orEmail" hidden><span>or with email</span></div>
+        <form id="pwForm" class="signin" novalidate>
+          <label class="fl" for="email">Email</label>
+          <input type="email" id="email" required autocomplete="email" placeholder="you@example.com">
+          <div class="fl-row"><label class="fl" for="password">Password</label>
+            <button type="button" class="linkish" id="forgot" hidden>Forgot password?</button></div>
+          <div class="pw-wrap">
+            <input type="password" id="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+            <button type="button" class="linkish pw-show" id="showPw" aria-pressed="false" aria-label="Show password">Show</button>
+          </div>
+          <button class="primary" type="submit" id="pwSubmit">Create account</button>
+        </form>
+        <button type="button" class="linkish small" id="useCode" hidden>Email me a one-time sign-in code instead</button>
+      </div>
       <form id="codeForm" class="signin" hidden>
-        <p class="msg">We sent a link and a 6-digit code to <b id="sentTo"></b>. Click the link, or type the code here:</p>
+        <p class="msg">We sent a 6-digit code (and a sign-in link) to <b id="codeTo"></b>. Type the code, or click the link in the email.</p>
         <input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="6-digit code">
         <button class="primary" type="submit">Sign in</button>
+        <button type="button" class="linkish small back">Back</button>
       </form>
+      <div id="checkEmail" class="signin" hidden>
+        <h2 class="check-h">Check your email</h2>
+        <p class="msg" id="checkText"></p>
+        <button type="button" class="ghost" id="resend">Send it again</button>
+        <button type="button" class="linkish small back">Back</button>
+      </div>
       <p class="msg" id="msg" role="status"></p>
-      <p class="explain">By signing in you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy policy</a>.
+      <p class="explain" id="agree">By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy policy</a>.
         Only upload captures you own or have the rights to use.</p>
     </div>
   </section>
 </main>
 <footer class="legal"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/refunds.html">Refunds</a> · Abyssal Audio LLC</footer>
-<script type="module">
-import { session, signInWith, emailLink, emailCode, config } from "/auth.js";
-const $ = (s) => document.querySelector(s);
-const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = "msg " + cls; };
-config().then((c) => { $("#grant").textContent = c.free_grant.toLocaleString("en-US"); }).catch(() => {});
-session().then((s) => { if (s) location.href = "/app.html"; }).catch((e) => say(e.message, "err"));
-$("#google").onclick = () => signInWith("google").catch((e) => say(e.message, "err"));
-$("#apple").onclick = () => signInWith("apple").catch((e) => say(e.message, "err"));
-$("#emailForm").onsubmit = async (ev) => {
-  ev.preventDefault();
-  const email = $("#email").value.trim();
-  say("Sending…", "wait");
-  try {
-    await emailLink(email);
-    $("#sentTo").textContent = email; $("#emailForm").hidden = true; $("#codeForm").hidden = false; say("");
-    $("#code").focus();
-  } catch (e) { say(e.message, "err"); }
-};
-$("#codeForm").onsubmit = async (ev) => {
-  ev.preventDefault();
-  say("Checking…", "wait");
-  try { await emailCode($("#email").value.trim(), $("#code").value.trim()); location.href = "/app.html"; }
-  catch (e) { say(e.message, "err"); }
-};
-</script>
+<script type="module" src="/index.js"></script>
 </body>
 </html>

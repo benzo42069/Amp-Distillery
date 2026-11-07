@@ -22,10 +22,11 @@ import json
 import math
 import re
 import secrets
+import time
 import uuid
 
 from distill import validate as V
-from distill.worker import time_limit
+from distill.worker import GRACE, time_limit
 
 from . import credits as C
 
@@ -36,8 +37,16 @@ STUCK_STARTING_S = 15 * 60
 NO_PROGRESS_S = 10 * 60
 LIMIT_SLACK_S = 5 * 60  # the worker stops itself at the limit; the watchdog acts after this
 JOB_DEAD = ("FAILED", "CANCELLED", "TIMED_OUT")  # RunPod job states that mean no worker is coming
+GPU_RETRIES = 1        # a run that waited STUCK_STARTING_S for a GPU goes back in the queue this many times
+PHASES = ("rendering", "training", "exporting", "done")
+MAX_SNAPSHOT_BYTES = 64 * 1024     # one monitor snapshot, as JSON
+MAX_TARGET_BYTES = 256 * 1024      # the monitor's target curve
+MAX_REPORT_BYTES = 1024 * 1024     # report.json, read by the API on a 1 GB box
+URL_QUERY_RE = re.compile(r"\?[^\s'\"\\]*")
 SNAPSHOTS_KEPT = 80
 DEFAULT_RUN_S = 8 * 60  # until there are finished runs to average
+KEEP_SNAPSHOTS = 20  # a finished run's monitor replay
+RECOVER_AFTER_S = 120  # quiet this long after RunPod says COMPLETED: the done post isn't coming
 GPU_WAIT_S = 90  # typical wait for a GPU before training starts (started_at counts from training start)
 OUTPUT_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.nam|report\.json|student\.pt|preview-[A-Za-z0-9 _.\-]{1,80}\.wav)$")
 MAX_OUTPUT_FILES = 40
@@ -55,10 +64,24 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def live_token(db, token: str) -> bool:
+    """Whether a job token belongs to a run a worker may post for (cheap, before reading a body)."""
+    if not token or len(token) > 200:
+        return False
+    return db.one("select 1 from runs where job_token_hash = %s and status = any(%s) limit 1",
+                  (token_hash(token), list(ACTIVE))) is not None
+
+
 # ---------- user actions ----------
 
-def submit(db, user_id: str, body: dict) -> dict:
-    """Validate, hold the credits and queue the run, in one transaction."""
+# Download, upload and start-up time on top of the worker's own limit, for the endpoint timeout check.
+TRANSFER_SLACK_S = 300
+
+
+def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0) -> dict:
+    """Validate, hold the credits and queue the run, in one transaction. A run that couldn't
+    finish inside the GPU endpoint's execution timeout (gpu_timeout_s; 0 = unchecked) is refused
+    up front, rather than killed by RunPod mid-training."""
     with db.tx() as c:
         uploads = {str(r["id"]): r for r in c.execute(
             "select id, kind, name, validated from uploads where user_id = %s", (user_id,)).fetchall()}
@@ -75,6 +98,11 @@ def submit(db, user_id: str, body: dict) -> dict:
         for t in recipe["teachers"]:  # the worker request names files by upload id
             t["file"] = t.pop("path")
         cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
+        if gpu_timeout_s:
+            need = time_limit(recipe["steps"], len(recipe["teachers"])) + GRACE + TRANSFER_SLACK_S
+            if need > gpu_timeout_s:
+                raise ValueError("This run is longer than our GPUs allow at the moment. "
+                                 "Use fewer steps or models.")
 
         C.lock_profile(c, user_id)
         # Look again under the lock: a file may have been deleted (or the account) while we waited.
@@ -149,10 +177,20 @@ def finish_done(c, run_id, steps_done: int, best_esr, outputs: list[str], report
     if run is None:
         return False
     _release(c, run)
-    charge = max(0, min(C.run_cost(min(steps_done, run["steps"]), run["teacher_count"]), run["credits_held"]))
+    # Stopped before a single step trained: nothing is charged (the credits page promises unused
+    # credits back). Otherwise the steps done plus the per-model fee, never more than was held.
+    charge = 0 if steps_done == 0 else \
+        max(0, min(C.run_cost(min(steps_done, run["steps"]), run["teacher_count"]), run["credits_held"]))
     C.add_entry(c, run["user_id"], -charge, "charge", f"run:{run_id}:charge", run_id=run_id,
                 note=f"{steps_done} steps, {run['teacher_count']} models")
-    c.execute("delete from run_snapshots where run_id = %s", (run_id,))
+    # The snapshots stay, so the monitor can replay a finished run; sweep_outputs (ops.py) clears
+    # them. Thin them to about KEEP_SNAPSHOTS first (evenly spaced, always the last): ~2 MB a run
+    # would otherwise sit in Postgres for 30 days.
+    c.execute("with s as (select seq, row_number() over (order by seq) as rn, count(*) over () as n "
+              "from run_snapshots where run_id = %s and seq >= 0) "
+              "delete from run_snapshots d using s where d.run_id = %s and d.seq = s.seq and s.n > %s "
+              "and s.rn <> s.n and (s.rn - 1) %% ceil(s.n::numeric / %s)::int <> 0",
+              (run_id, run_id, KEEP_SNAPSHOTS, KEEP_SNAPSHOTS))
     c.execute("update runs set live = null where id = %s", (run_id,))
     return True
 
@@ -163,12 +201,33 @@ def output_prefix(user_id, run_id) -> str:
 
 # ---------- dispatcher and watchdog ----------
 
-def dispatch_once(db, gpu, max_in_flight: int) -> str | None:
-    """Start the oldest queued run whose owner has nothing running, if a worker slot is free."""
+_brake_logged = [0.0]
+_brake_on = [0.0]  # monotonic time the brake last held a run back; queued runs say so for a minute
+
+
+def brake_active() -> bool:
+    return time.monotonic() - _brake_on[0] < 60 if _brake_on[0] else False
+
+
+def daily_steps(c) -> int:
+    """Steps of every run sent to a GPU in the last 24 hours (failed ones too: the GPU time was spent)."""
+    return int(c.execute("select coalesce(sum(steps), 0) as n from runs where started_at > now() - interval '1 day' "
+                         "and status <> 'cancelled'").fetchone()["n"])
+
+
+def dispatch_once(db, gpu, max_in_flight: int, max_daily_steps: int = 0) -> str | None:
+    """Start the oldest queued run whose owner has nothing running, if a worker slot is free and
+    the day's GPU budget (max_daily_steps, 0 = none) isn't used up."""
     token = secrets.token_urlsafe(32)
     with db.tx() as c:
         busy = c.execute("select count(*) as n from runs where status = any(%s)", (list(ACTIVE),)).fetchone()["n"]
         if busy >= max_in_flight:
+            return None
+        if max_daily_steps and daily_steps(c) >= max_daily_steps:
+            _brake_on[0] = time.monotonic()
+            if time.monotonic() - _brake_logged[0] > 3600:
+                _brake_logged[0] = time.monotonic()
+                print(f"ALERT GPU brake: {max_daily_steps:,} steps dispatched in 24 h; queued runs wait", flush=True)
             return None
         run = c.execute(
             "select id from runs r where status = 'queued' and not exists "
@@ -192,8 +251,8 @@ def dispatch_once(db, gpu, max_in_flight: int) -> str | None:
     return str(run_id)
 
 
-def watchdog_once(db, gpu) -> list[str]:
-    """Requeue, fail or cancel runs that went quiet. Returns what it did, for the logs."""
+def watchdog_once(db, gpu, storage=None) -> list[str]:
+    """Requeue, fail, finish or cancel runs that went quiet. Returns what it did, for the logs."""
     did = []
     with db.tx() as c:
         for r in c.execute("update runs set status = 'queued', job_token_hash = null, started_at = null "
@@ -202,13 +261,27 @@ def watchdog_once(db, gpu) -> list[str]:
                            (STUCK_NO_JOB_S,)).fetchall():
             did.append(f"requeued {r['id']} (no RunPod job)")
     rows = db.all(
-        "select id, status, runpod_job_id, steps, teacher_count, started_at, last_progress_at, "
+        "select id, user_id, status, runpod_job_id, steps, steps_done, best_esr, teacher_count, started_at, "
+        "last_progress_at, progress, issued_outputs, "
         "extract(epoch from now() - started_at) as age, "
         "extract(epoch from now() - coalesce(last_progress_at, started_at)) as quiet from runs "
         "where status = any(%s)", (list(ACTIVE),))
     for r in rows:
         reason = internal = None
         job = _job_state(gpu, r["runpod_job_id"]) if r["runpod_job_id"] else None
+        if job and job[0] == "COMPLETED" and r["status"] != "starting" and storage is not None \
+                and r["quiet"] > RECOVER_AFTER_S:
+            # The worker finished but its /worker/done never arrived (B7): if the model is in
+            # storage, finish the run with what it reported last instead of failing it later.
+            if _recover_finished(db, storage, r):
+                did.append(f"finished {r['id']} from storage (done post lost)")
+                continue
+        if r["status"] == "starting" and r["age"] > STUCK_STARTING_S and not (job and job[0] in JOB_DEAD) \
+                and _int((r["progress"] or {}).get("gpu_retries")) < GPU_RETRIES:
+            # No GPU yet (RunPod busy): back to the front of the queue once before giving up (B8e).
+            if _requeue_for_gpu(db, gpu, r):
+                did.append(f"requeued {r['id']} (no GPU in time)")
+            continue
         if job and (job[0] in JOB_DEAD or (job[0] == "COMPLETED" and r["status"] == "starting")):
             # The worker is gone. In 'starting' even COMPLETED counts: it ended without /worker/start.
             reason = ("Our GPU worker couldn't start this run." if r["status"] == "starting"
@@ -241,12 +314,95 @@ def watchdog_once(db, gpu) -> list[str]:
     return did
 
 
+def redact(text: str) -> str:
+    """Drop URL query strings (signed links carry their token there) before an error is stored."""
+    return URL_QUERY_RE.sub("?…", text or "")
+
+
+def _num(v, lo=-1e12, hi=1e12):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi \
+        else None
+
+
+def _clean_log(raw) -> list:
+    """The evaluation history from the worker: only numbers, at most 200 entries of 16 scores."""
+    out = []
+    for e in (raw if isinstance(raw, list) else [])[-200:]:
+        if not isinstance(e, dict):
+            continue
+        scores = e.get("val_esr") if isinstance(e.get("val_esr"), list) else [e.get("val_esr")]
+        out.append(dict(step=max(0, min(_int(e.get("step")), 10_000_000)), loss=_num(e.get("loss")),
+                        val_esr=[x for x in (_esr(v) for v in scores[:16]) if x is not None],
+                        seconds=_num(e.get("seconds"), 0, 1e7)))
+    return out
+
+
+def _clean_progress(p: dict) -> dict:
+    """The worker's progress.json, with known keys, known phases, finite numbers and short strings."""
+    out = {}
+    if p.get("phase") in PHASES:
+        out["phase"] = p["phase"]
+    for k in ("step", "steps", "teachers", "rendered"):
+        if k in p:
+            out[k] = max(0, min(_int(p.get(k)), 10_000_000))
+    for k in ("elapsed", "eta", "loss", "best"):
+        if _num(p.get(k)) is not None:
+            out[k] = _num(p.get(k))
+    if isinstance(p.get("device"), str):
+        out["device"] = p["device"][:40]
+    if "log" in p:
+        out["log"] = _clean_log(p.get("log"))
+    return out
+
+
+def _small_json(v, limit: int) -> str | None:
+    s = json.dumps(v)
+    return s if len(s) <= limit else None
+
+
 def _job_state(gpu, job_id: str) -> tuple[str, str] | None:
     """RunPod's view of a job, or None when it can't be asked (the timers still apply)."""
     try:
         return gpu.status(job_id) if hasattr(gpu, "status") else None
     except Exception:
         return None
+
+
+def _requeue_for_gpu(db, gpu, r) -> bool:
+    with db.tx() as c:
+        back = c.execute(
+            "update runs set status = 'queued', job_token_hash = null, started_at = null, runpod_job_id = null, "
+            "progress = %s where id = %s and status = 'starting' and started_at = %s returning id",
+            (json.dumps({"gpu_retries": _int((r["progress"] or {}).get("gpu_retries")) + 1}), r["id"],
+             r["started_at"])).fetchone()
+    if back and r["runpod_job_id"]:
+        try:
+            gpu.cancel(r["runpod_job_id"])
+        except Exception:
+            pass  # its token is cleared, so a late worker can't touch the run
+    return back is not None
+
+
+def _recover_finished(db, storage, r) -> bool:
+    prefix = output_prefix(r["user_id"], r["id"])
+    issued = [n for n in (r["issued_outputs"] or []) if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
+    try:
+        present = [n for n in issued if storage.size("outputs", f"{prefix}/{n}")]
+    except Exception:
+        return False
+    if not any(n.endswith(".nam") for n in present):
+        return False
+    report = _read_report(storage, prefix) if "report.json" in present else None
+    # The worker's done post was lost, so its step count is too. The report's last evaluation is
+    # a floor; with no report, a .nam that exists means training ran, so charge the full run
+    # (never more than was held) rather than whatever progress post happened to arrive last.
+    log = (report or {}).get("log") or []
+    last = max((e.get("step") or 0 for e in log if isinstance(e, dict)), default=0)
+    steps = max(int(r["steps_done"] or 0), int(last)) if report else int(r["steps"])
+    best = (report or {}).get("best_mean_val_esr") or r["best_esr"]
+    with db.tx() as c:
+        return finish_done(c, r["id"], steps, best, present,
+                           dict(report or {}, timed_out=False, stopped=False, recovered=True))
 
 
 # ---------- worker calls ----------
@@ -325,11 +481,12 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
     progress = body.get("progress") or {}
     if not isinstance(progress, dict):
         raise ValueError("progress must be an object")
-    progress = {k: progress[k] for k in ("phase", "step", "steps", "elapsed", "eta", "loss", "best", "device",
-                                         "teachers", "rendered", "log") if k in progress}
-    if isinstance(progress.get("log"), list):
-        progress["log"] = progress["log"][-200:]
-    snaps = [s for s in (body.get("snapshots") or [])[-SNAPSHOTS_KEPT:] if isinstance(s, dict) and isinstance(s.get("step"), int) and 0 <= s["step"] <= 10_000_000]
+    progress = _clean_progress(progress)
+    raw_snaps = body.get("snapshots") if isinstance(body.get("snapshots"), list) else []
+    snaps = [(s["step"], j) for s in raw_snaps[-SNAPSHOTS_KEPT:]
+             if isinstance(s, dict) and isinstance(s.get("step"), int) and 0 <= s["step"] <= 10_000_000
+             and (j := _small_json(s, MAX_SNAPSHOT_BYTES)) is not None]
+    target = _small_json(body["target"], MAX_TARGET_BYTES) if isinstance(body.get("target"), dict) else None
     with db.tx() as c:
         run = worker_run(c, run_id, token, ("training", "exporting"))
         status = "exporting" if progress.get("phase") in ("exporting", "done") else run["status"]
@@ -339,12 +496,12 @@ def worker_progress(db, run_id: str, token: str, body: dict) -> dict:
                   (json.dumps(progress), max(0, min(_int(progress.get("step")), run["steps"])),
                    _esr(best),
                    status, run_id))
-        if isinstance(body.get("target"), dict):
+        if target is not None:
             c.execute("insert into run_snapshots (run_id, seq, data) values (%s, -1, %s) "
-                      "on conflict (run_id, seq) do update set data = excluded.data", (run_id, json.dumps(body["target"])))
-        for s in snaps:
+                      "on conflict (run_id, seq) do update set data = excluded.data", (run_id, target))
+        for step, data in snaps:
             c.execute("insert into run_snapshots (run_id, seq, data) values (%s, %s, %s) on conflict do nothing",
-                      (run_id, s["step"], json.dumps(s)))
+                      (run_id, step, data))
         live = _live_frames(body.get("live"))
         if live:
             old = c.execute("select live from runs where id = %s", (run_id,)).fetchone()["live"] or []
@@ -385,7 +542,7 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
         err = str(body.get("error") or "The run failed.")[:300].rstrip()
         if not err.endswith((".", "!", "?")):
             err += "."
-        internal = json.dumps({k: body.get(k) for k in ("internal_error", "log_tail", "timed_out")})[:20000]
+        internal = redact(json.dumps({k: body.get(k) for k in ("internal_error", "log_tail", "timed_out")}))[:20000]
         with db.tx() as c:
             _finish_failed(c, run_id, ("training", "exporting"), err + " Your credits were returned.", internal=internal)
         return dict(ok=True)
@@ -397,19 +554,33 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
             _finish_failed(c, run_id, ("training", "exporting"), "The finished model didn't arrive. Your credits "
                            "were returned.", internal=f"uploads missing: {names}")
         return dict(ok=True)
-    report = None
-    if "report.json" in present:
-        try:
-            full = json.loads(storage.get("outputs", f"{prefix}/report.json"))
-            report = {k: full.get(k) for k in ("best_mean_val_esr", "log", "mode", "student", "device")}
-            report["teachers"] = [{"label": t.get("label")} for t in full.get("teachers") or []]
-        except Exception:
-            report = None
+    report = _read_report(storage, prefix) if "report.json" in present else None
+    # Why it ended before its steps (B5): shown on the run instead of a plain "Finished".
+    report = dict(report or {}, timed_out=bool(body.get("timed_out")), stopped=bool(body.get("stopped")))
     steps_done = max(0, min(_int(body.get("steps_done") or run["steps_done"]), run["steps"]))
     best = body.get("best_val_esr")
     with db.tx() as c:
         finish_done(c, run_id, steps_done, _esr(best) if _esr(best) is not None else run["best_esr"], present, report)
     return dict(ok=True)
+
+
+def _read_report(storage, prefix: str) -> dict | None:
+    """report.json, if it is small enough to parse here, reduced to what the pages show."""
+    try:
+        size = storage.size("outputs", f"{prefix}/report.json")
+        if not size or size > MAX_REPORT_BYTES:
+            return None
+        full = json.loads(storage.get("outputs", f"{prefix}/report.json"))
+        if not isinstance(full, dict):
+            return None
+        report = {k: (full.get(k)[:60] if isinstance(full.get(k), str) else None) for k in ("mode", "student", "device")}
+        report["best_mean_val_esr"] = _esr(full.get("best_mean_val_esr"))
+        report["log"] = _clean_log(full.get("log"))
+        report["teachers"] = [{"label": str(t.get("label"))[:100]} for t in (full.get("teachers") or [])[:16]
+                              if isinstance(t, dict)]
+        return report
+    except Exception:
+        return None
 
 
 # ---------- what the dashboard shows ----------
@@ -426,10 +597,12 @@ def summary(r: dict, position: int | None = None, wait_s: float | None = None,
     best = r["best_esr"]
     return dict(name=r["name"], id=str(r["id"]), status=r["status"], phase=_phase(r), live=r["status"] in ("queued",) + ACTIVE,
                 mode=recipe.get("mode"), teachers=[t.get("label") for t in recipe.get("teachers", [])],
-                best=best, steps=r["steps"], credits=r["credits_held"], stop_requested=r["stop_requested"],
+                best=best, steps=r["steps"], steps_done=r["steps_done"], credits=r["credits_held"], stop_requested=r["stop_requested"],
                 queue_position=position, wait_s=wait_s, error=r["error"],
                 # A queued run waits for its owner's active run first (one at a time per account).
                 waiting_on=waiting_on if r["status"] == "queued" else None,
+                gpu_busy=r["status"] == "queued" and bool((r["progress"] or {}).get("gpu_retries")),
+                timed_out=bool((r["report"] or {}).get("timed_out")),
                 queued_at=r["queued_at"].isoformat() if r["queued_at"] else None)
 
 
@@ -444,12 +617,26 @@ def queue_info(c) -> tuple[dict, float]:
     return pos, (float(avg or DEFAULT_RUN_S) + GPU_WAIT_S) / max(1, in_flight)
 
 
+def _wait(r: dict, pos: dict, per: float, active: dict | None) -> float | None:
+    """Seconds until a queued run should start. Behind the owner's own run, that run's time left
+    (B8d); otherwise its place in the global queue."""
+    if r["id"] not in pos:
+        return None
+    if active is not None:
+        eta = (active["progress"] or {}).get("eta")
+        left = float(eta) if isinstance(eta, (int, float)) and not isinstance(eta, bool) and math.isfinite(eta) \
+            else float(DEFAULT_RUN_S)
+        return max(0.0, left) + GPU_WAIT_S
+    return pos[r["id"]] * per
+
+
 def list_runs(db, user_id: str) -> dict:
     with db.tx() as c:
         rows = c.execute("select * from runs where user_id = %s order by queued_at desc limit 200", (user_id,)).fetchall()
         pos, per = queue_info(c)
-    running = next((r["name"] for r in rows if r["status"] in ACTIVE), None)
-    runs = [summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None, running) for r in rows]
+    active = next((r for r in rows if r["status"] in ACTIVE), None)
+    running = active["name"] if active else None
+    runs = [summary(r, pos.get(r["id"]), _wait(r, pos, per, active), running) for r in rows]
     return dict(runs=runs, running=running)
 
 
@@ -459,9 +646,9 @@ def detail(db, storage, user_id: str, name: str) -> dict:
         if r is None:
             raise NotFound(name)
         pos, per = queue_info(c)
-        busy = c.execute("select name from runs where user_id = %s and status = any(%s) limit 1",
+        busy = c.execute("select name, progress from runs where user_id = %s and status = any(%s) limit 1",
                          (user_id, list(ACTIVE))).fetchone()
-    s = summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None, busy and busy["name"])
+    s = summary(r, pos.get(r["id"]), _wait(r, pos, per, busy), busy and busy["name"])
     prefix = output_prefix(user_id, r["id"])
     files = sorted(n for n in r["outputs"] if n.endswith((".nam", ".wav")))
     urls = {n: storage.download_url("outputs", f"{prefix}/{n}", 3600, filename=n if n.endswith(".nam") else None)
@@ -493,7 +680,7 @@ def _log_text(r: dict, s: dict) -> str:
     status = _status_text(r, s)
     if not lines and r["status"] in ACTIVE:
         status = "Getting the amps ready. Each evaluation shows here as training runs." if r["status"] != "starting" \
-            else "Starting on a GPU…"
+            else "Getting a GPU (usually under 2 minutes). Credits are only charged for steps trained."
     if r["status"] == "done" and best is not None:
         status = f"Done. Best validation ESR {best:.4f}. " + status
     return "\n".join(lines + ([status] if status else []))
@@ -503,13 +690,24 @@ def _status_text(r: dict, s: dict) -> str:
     if r["status"] == "queued":
         if s.get("waiting_on"):
             return f"Waiting for your run \"{s['waiting_on']}\" to finish. This one starts right after."
+        if brake_active():
+            return ("We've reached today's GPU limit. Your run starts as soon as capacity frees up; "
+                    "your credits stay held, not spent, and you can cancel any time.")
+        if s.get("gpu_busy"):
+            return "GPUs are busy right now. We'll keep trying; your credits stay held, not spent."
         return f"Waiting in the queue (position {s['queue_position']})."
     if r["status"] == "failed":
         return r["error"] or "This run failed."
     if r["status"] == "cancelled":
         return "Cancelled before it started. Your credits were returned."
     if r["status"] == "done":
-        return (f"Finished: {r['steps_done']:,} steps." + (" Stopped early; unused steps were refunded." if r["stop_requested"] else "")
+        if s.get("timed_out"):
+            head = (f"Hit its time limit at {r['steps_done']:,} of {r['steps']:,} steps (a slower GPU than usual); "
+                    "the unused steps were refunded.")
+        else:
+            head = f"Finished: {r['steps_done']:,} steps." + (
+                " Stopped early; unused steps were refunded." if r["stop_requested"] else "")
+        return (head
                 + (" Its files were deleted 30 days after it finished." if r.get("outputs_expired_at") else ""))
     return ""
 
