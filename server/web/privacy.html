@@ -23,12 +23,12 @@
     <h2>What we store</h2>
     <ul>
       <li><b>Account:</b> your email address and, if you sign in with Google or Apple, the account id they give
-        us. With Apple you can use a private relay address.</li>
+        us plus any name or profile picture they share. With Apple you can use a private relay address.</li>
       <li><b>Your files:</b> the .nam models and DI recordings you upload, and the models, previews and reports
         your runs produce.</li>
       <li><b>Runs and credits:</b> run settings and progress, and a history of credits granted, bought, held,
         returned and spent.</li>
-      <li><b>Payments:</b> the order records Lemon Squeezy sends us (order id, product, amount, status, email).
+      <li><b>Payments:</b> the order records Lemon Squeezy sends us (order id, product, amount, status, name and email).
         We never see or store card details.</li>
       <li><b>Technical logs:</b> IP addresses and request logs, used for security and rate limiting, kept for
         up to 30 days.</li>
@@ -42,7 +42,7 @@
       <li>Run records: until you delete your account.</li>
       <li>Credit history and payment records: kept after account deletion for as long as tax and
         accounting law requires. The credit history is detached from your account; the payment records
-        keep the order details Lemon Squeezy sent, including the email address on the order.</li>
+        keep the order details Lemon Squeezy sent, including the name and email address on the order.</li>
       <li>A one-way hash of your email address, kept after deletion so the free credits can't be claimed
         twice by the same address.</li>
     </ul>
@@ -53,15 +53,17 @@
         result. A worker may keep a temporary cache of rendered audio between runs to save time; it isn't
         linked to your account and is wiped when the worker shuts down.</li>
       <li><b>Lemon Squeezy</b>: payments, tax and receipts, as merchant of record.</li>
-      <li><b>Cloudflare</b>: DNS and network protection.</li>
+      <li><b>Amazon Web Services</b>: hosts our server, which sees IP addresses and request logs.</li>
+      <li><b>Cloudflare</b>: DNS, network protection, and visitor statistics (Cloudflare Web Analytics, which uses no cookies).</li>
       <li><b>Resend</b>: sends our sign-in links and codes.</li>
       <li><b>Google and Apple</b>: only if you choose to sign in with them.</li>
     </ul>
     <p>These providers may process data outside your country, under their own data-protection terms. We don't
       sell your data or share it with anyone else, except where the law requires.</p>
     <h2>Your rights</h2>
-    <p>You can see what we hold on the <a href="/account.html">account page</a>, download your models, delete
-      uploads, and delete your account there at any time. For a copy of your data, a correction, or any other
+    <p>You can see what we hold on the <a href="/account.html">account page</a>, download your models and delete
+      uploads in <a href="/app">the app</a>, and delete your account from the account page at any time (once no
+      run is training). For a copy of your data, a correction, or any other
       request (including under GDPR or CCPA), email <a href="mailto:support@ampdistillery.com">support@ampdistillery.com</a>. We answer within 30 days.</p>
     <h2>Changes</h2>
     <p>If we change this policy in a way that matters, we'll say so on the site or by email first.</p>
