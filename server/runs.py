@@ -49,7 +49,7 @@ KEEP_SNAPSHOTS = 20  # a finished run's monitor replay
 RECOVER_AFTER_S = 120  # quiet this long after RunPod says COMPLETED: the done post isn't coming
 GPU_WAIT_S = 90  # typical wait for a GPU before training starts (started_at counts from training start)
 OUTPUT_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.nam|report\.json|student\.pt|preview-[A-Za-z0-9 _.\-]{1,80}\.wav)$")
-MAX_OUTPUT_FILES = 40
+MAX_OUTPUT_FILES = 100  # up to 64 listening previews, the .nam files, report and student
 
 
 class NotFound(Exception):
@@ -78,13 +78,23 @@ def live_token(db, token: str) -> bool:
 TRANSFER_SLACK_S = 300
 
 
+def listen_dis(uploads: dict, scoring_di, capture=None) -> list[dict]:
+    """The user's own DIs a run renders listening previews on: the scoring DI first, then the
+    newest others, up to V.MAX_LISTEN_DIS. The run's own capture signal is never one of them.
+    The built-in clips are added by the worker."""
+    dis = sorted((u for u in uploads.values() if u["kind"] == "di" and u["validated"]
+                  and str(u["id"]) != str(capture or "")),
+                 key=lambda u: (str(u["id"]) != str(scoring_di or ""), -u["created_at"].timestamp()))
+    return [dict(file=str(u["id"]), name=u["name"]) for u in dis[:V.MAX_LISTEN_DIS]]
+
+
 def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0) -> dict:
     """Validate, hold the credits and queue the run, in one transaction. A run that couldn't
     finish inside the GPU endpoint's execution timeout (gpu_timeout_s; 0 = unchecked) is refused
     up front, rather than killed by RunPod mid-training."""
     with db.tx() as c:
         uploads = {str(r["id"]): r for r in c.execute(
-            "select id, kind, name, validated from uploads where user_id = %s", (user_id,)).fetchall()}
+            "select id, kind, name, validated, created_at from uploads where user_id = %s", (user_id,)).fetchall()}
 
         def upload_id(ref, kind):
             u = uploads.get(str(ref or ""))
@@ -92,10 +102,11 @@ def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0) -> dict:
                 raise ValueError(f"Unknown {'model' if kind == 'teacher' else 'DI'}: {ref}")
             return str(u["id"])
 
+        body = dict(body, listen=listen_dis(uploads, body.get("validation_input"), body.get("input")))
         recipe = V.build_recipe(body, lambda t: upload_id(t.get("path") or t.get("file"), "teacher"),
                                 lambda key, v: upload_id(v, "di"))
         recipe["steps"] = min(max(recipe["steps"], C.MIN_STEPS), C.MAX_STEPS)
-        for t in recipe["teachers"]:  # the worker request names files by upload id
+        for t in recipe["teachers"] + recipe.get("listen", []):  # the worker request names files by upload id
             t["file"] = t.pop("path")
         cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
         if gpu_timeout_s:
@@ -431,10 +442,15 @@ def worker_start(db, storage, run_id: str, token: str) -> dict:
                       "where id = %s", (run_id,))
         recipe = run["recipe"]
         ids = [t["file"] for t in recipe["teachers"]] + [recipe[k] for k in ("input", "validation_input") if recipe.get(k)]
+        extra = [e["file"] for e in recipe.get("listen") or []]
         ups = {str(u["id"]): u for u in c.execute(
             "select id, kind, storage_path from uploads where user_id = %s and id = any(%s::uuid[])",
-            (run["user_id"], ids)).fetchall()}
+            (run["user_id"], ids + extra)).fetchall()}
     missing = [i for i in ids if i not in ups]
+    # A DI used only for listening may be deleted before the run starts: just leave it out.
+    if extra:
+        recipe = dict(recipe, listen=[e for e in recipe["listen"] if e["file"] in ups])
+        ids += [e["file"] for e in recipe["listen"] if e["file"] not in ids]
     if missing:
         with db.tx() as c:
             _finish_failed(c, run_id, ("training",), "One of the files in this blend was deleted before it started. "
@@ -564,6 +580,22 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     return dict(ok=True)
 
 
+def _clean_listen(listen) -> list[dict]:
+    """The Listen menu from report.json: clip names and preview file names, nothing else."""
+    def name(v):
+        return isinstance(v, str) and v.startswith("preview-") and OUTPUT_RE.fullmatch(v) is not None
+    out = []
+    for c in listen if isinstance(listen, list) else []:
+        if not isinstance(c, dict) or not name(c.get("input")) or not isinstance(c.get("tones"), list):
+            continue
+        tones = [dict(label=str(t.get("label"))[:100], teacher=t["teacher"], student=t["student"])
+                 for t in c["tones"][:16] if isinstance(t, dict) and name(t.get("teacher")) and name(t.get("student"))]
+        out.append(dict(name=str(c.get("name") or "Clip")[:60], own=bool(c.get("own")), input=c["input"], tones=tones))
+        if len(out) >= 16:
+            break
+    return out
+
+
 def _read_report(storage, prefix: str) -> dict | None:
     """report.json, if it is small enough to parse here, reduced to what the pages show."""
     try:
@@ -578,6 +610,7 @@ def _read_report(storage, prefix: str) -> dict | None:
         report["log"] = _clean_log(full.get("log"))
         report["teachers"] = [{"label": str(t.get("label"))[:100]} for t in (full.get("teachers") or [])[:16]
                               if isinstance(t, dict)]
+        report["listen"] = _clean_listen(full.get("listen"))
         return report
     except Exception:
         return None

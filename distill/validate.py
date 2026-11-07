@@ -30,6 +30,7 @@ RATE = 48000
 MAX_NAM_BYTES = 5 * 1024 * 1024
 ARCHITECTURES = ("WaveNet", "LSTM", "SlimmableContainer")  # what the Rust renderer runs
 MAX_DI_BYTES = 50 * 1024 * 1024
+MAX_LISTEN_DIS = 4  # the user's own DIs each run renders listening previews on
 MAX_DI_SECONDS = 4 * 60
 MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000  # resampled to 48 kHz when used (audio.load_di)
 
@@ -95,6 +96,19 @@ def build_recipe(body: dict, teacher_path: Callable[[dict], str],
             if input_path is None:
                 raise ValueError(f"'{key}' is not allowed here.")
             recipe[key] = input_path(key, v)
+    listen = body.get("listen") or []
+    if listen:
+        if input_path is None:
+            raise ValueError("'listen' is not allowed here.")
+        if not isinstance(listen, list) or len(listen) > MAX_LISTEN_DIS:
+            raise ValueError(f"Up to {MAX_LISTEN_DIS} DIs can be used for listening.")
+        recipe["listen"] = []
+        for e in listen:
+            if not isinstance(e, dict):
+                raise ValueError("Each listening DI must be an object.")
+            name = re.sub(r"[\x00-\x1f\x7f]", "", str(e.get("name") or "")).strip()[:60]
+            recipe["listen"].append(dict(path=input_path("listen", str(e.get("file") or "").strip()),
+                                         name=name or "Your DI"))
     if body.get("calibrate_input_dbu") not in (None, ""):
         dbu = _number(body["calibrate_input_dbu"], "calibrate_input_dbu")
         if not -40 <= dbu <= 40:

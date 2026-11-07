@@ -104,7 +104,8 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
     }
     const help = document.querySelector("#valInput")?.closest(".field")?.querySelector(".explain");
     if (help) help.replaceChildren("A DI is a dry recording of your guitar, straight from the interface (WAV, 44.1 to 192 kHz). "
-      + "The previews then play your blend with your own playing. The model never trains on it. ", diButton("Upload your playing (WAV)"));
+      + "The scores then use your playing. After the run, the Listen menu has the built-in clips and your "
+      + "newest DIs (up to 4, this one first). The model never trains on them. ", diButton("Upload your playing (WAV)"));
     const sig = document.querySelector("#input")?.closest(".field")?.querySelector(".explain");
     if (sig) sig.replaceChildren("Or use your own reamp signal (WAV, 44.1 to 192 kHz). ", diButton());
   }

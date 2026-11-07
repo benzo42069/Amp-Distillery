@@ -35,6 +35,8 @@ class FakeApi:
         for key in ("input", "validation_input"):
             if request.get(key):
                 kinds[request[key]] = "wav"
+        for e in request.get("listen", []):
+            kinds[e.get("file")] = "wav"
         self.runs[run_id] = dict(token=token, request=request, kinds=kinds, stop_at_step=stop_at_step,
                                  started=False, progress=[], snapshots=[], target=None,
                                  uploaded={}, done=None, stop_sent_at=None)

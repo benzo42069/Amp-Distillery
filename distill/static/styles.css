@@ -290,6 +290,9 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 
 /* A/B players */
 .listen { display: grid; gap: 12px; }
+.listen-pick { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.listen-pick label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.listen-pick .select { flex: 0 1 320px; }
 .ab { display: grid; grid-template-columns: minmax(80px, 140px) 1fr 1fr; gap: 12px; align-items: center; }
 .ab.single { grid-template-columns: 1fr 1fr; }
 .ab .lab { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }

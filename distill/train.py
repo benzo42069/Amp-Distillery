@@ -21,11 +21,17 @@ import torch
 from . import shaping as S
 from . import teachers as T
 from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
-from .audio import load_di, read_wav, rms_db, write_wav
+from .audio import load_di, read_wav, rms_db, write_wav16
 from .student import Student, save_nam
 
 RATE = 48000
 DEFAULT_SIGNAL = Path(__file__).resolve().parent / "signals" / "T3K-sweep-v3.wav"
+# Built-in DI clips the Listen section plays every run through (the capture sweep is never used).
+LISTEN_DIR = Path(__file__).resolve().parent / "signals" / "listen"
+LISTEN_CLIPS = (("guitar-1.wav", "Guitar 1"), ("guitar-2.wav", "Guitar 2"),
+                ("bass-1.wav", "Bass guitar 1"), ("bass-2.wav", "Bass guitar 2"))
+LISTEN_SECONDS = 12   # each clip is cut to this length
+MAX_LISTEN_FILES = 64  # preview WAVs per run; morph runs with many tones get fewer clips
 DEFAULTS = dict(
     mode="mix", student="standard", steps=12000, batch=16, segment=8192, lr=0.004,
     lr_final=0.00005, preemph=0.85, embed_dim=8, validation_fraction=0.1,
@@ -140,6 +146,7 @@ def prepare(r: dict, run_dir: Path) -> dict:
         gains.append(np.float32(g))
     ys = [y * g for y, g in zip(ys, gains)]
     mix = r["mode"] == "mix"
+    bands = None  # (band weights, crossover IRs, band gains) when the blend is per band
 
     # Line the amps up in time and polarity so mixing them does not thin the sound out.
     offsets = None
@@ -171,6 +178,7 @@ def prepare(r: dict, run_dir: Path) -> dict:
             # same scale as the band weights it sits next to.
             bw = [j["band_weights"] if j["band_weights"] is not None else [j["weight"]] * len(irs) for j in jobs]
             t, band_gains = S.band_mix(ys, bw, irs)
+            bands = (bw, irs, band_gains)
             tv, _ = S.band_mix(yv, bw, irs, band_gains)
             print("Band levels kept: " + ", ".join(f"{20 * math.log10(g):+.1f} dB" for g in band_gains), flush=True)
             totals = np.array(bw, np.float64).sum(axis=0)
@@ -197,7 +205,82 @@ def prepare(r: dict, run_dir: Path) -> dict:
         j.pop("info")
         if j["band_weights"] is None:
             j.pop("band_weights")
-    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt)
+
+    def render_targets(xc: np.ndarray, ctag: str) -> list[np.ndarray]:
+        """The run's target(s) on another input, made the same way as the training targets."""
+        yc = [y * g for y, g in zip(T.render_many(jobs, xc, cache, ctag), gains)]
+        if offsets:
+            yc = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(yc, offsets)]
+        if not mix:
+            return yc
+        tc = S.band_mix(yc, *bands)[0] if bands else sum(wi * y for wi, y in zip(w, yc))
+        return [tc * fix]
+
+    return dict(x=x, targets=targets, xv=xv, val_targets=val_targets, jobs=jobs, excerpt=excerpt,
+                render_targets=render_targets)
+
+
+def listen_clips(r: dict) -> list[dict]:
+    """What the Listen section plays: the run's own DIs (the scoring DI first), then the
+    built-in clips. Paths are deduplicated; a listening DI that can't be found is skipped."""
+    clips, seen = [], set()
+
+    def find(entry):
+        try:
+            return _resolve(r, entry["path"] if isinstance(entry, dict) else entry).resolve()
+        except (KeyError, TypeError, OSError) as e:
+            print(f"Skipping a listening DI that can't be found: {e!r}", flush=True)
+            return None
+
+    def add(path, name, own):
+        if path is not None and str(path) not in seen:
+            seen.add(str(path))
+            clips.append(dict(path=path, name=name or path.stem, own=own))
+
+    own = [(find(e), e.get("name") if isinstance(e, dict) else None) for e in r.get("listen") or []]
+    if r.get("validation_input"):
+        p = find(r["validation_input"])
+        add(p, next((n for q, n in own if q is not None and q == p), None), True)
+    for p, name in own:
+        add(p, name, True)
+    for f, name in LISTEN_CLIPS:
+        if (LISTEN_DIR / f).is_file():
+            add((LISTEN_DIR / f).resolve(), name, False)
+    return clips
+
+
+def write_listening(run_dir: Path, r: dict, data: dict, model, device, labels: list[str], mixes) -> list[dict]:
+    """Preview WAVs for every listening clip: the dry clip, then per tone the target (A) and the
+    student (B) at the same level. Returns the manifest the dashboard's Listen menu reads."""
+    per_clip = 1 + 2 * len(labels)
+    out = []
+    for c in listen_clips(r):
+        if (len(out) + 1) * per_clip > MAX_LISTEN_FILES:
+            print(f"Skipping the listening clip {c['name']}: this run already has {len(out)} clips.", flush=True)
+            continue
+        try:
+            xc = load_di(c["path"], RATE)[:LISTEN_SECONDS * RATE]
+            if len(xc) < RATE // 2:
+                raise ValueError("it is shorter than half a second")
+            print(f"Rendering the listening clip {c['name']}...", flush=True)
+            targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}")
+        except Exception as e:  # one bad clip must not cost the run its other previews
+            print(f"Skipping the listening clip {c['name']}: {e}", flush=True)
+            continue
+        k = f"c{len(out) + 1}"
+        entry = dict(name=c["name"], own=c["own"], input=f"preview-{k}-input.wav", tones=[])
+        write_wav16(run_dir / entry["input"], xc)
+        for i, (label, t) in enumerate(zip(labels, targets)):
+            y = predict(model, xc, mixes[i], device)
+            # A and B get the same gain, and only if they would clip, so the comparison stays fair.
+            peak = float(max(np.abs(t).max(), np.abs(y).max()))
+            g = 0.98 / peak if peak > 0.98 else 1.0
+            files = dict(label=label, teacher=f"preview-{k}-t{i + 1}-teacher.wav", student=f"preview-{k}-t{i + 1}-student.wav")
+            write_wav16(run_dir / files["teacher"], t * g)
+            write_wav16(run_dir / files["student"], y * g)
+            entry["tones"].append(files)
+        out.append(entry)
+    return out
 
 
 def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None) -> Path:
@@ -298,19 +381,14 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     model.load_state_dict(best[1])
     torch.save(dict(state=best[1], preset=r["student"], n_tones=n_tones, embed_dim=r["embed_dim"],
                     labels=[j["label"] for j in data["jobs"]]), run_dir / "student.pt")
+    labels = [j["label"] for j in data["jobs"]] if morph else ["blend"]
+    # Listening files on the DI clips (never the capture sweep), all at the same scale.
+    listen = write_listening(run_dir, r, data, model, device, labels,
+                             [eye[i].tolist() if morph else None for i in range(len(labels))])
     report = dict(name=name, mode=r["mode"], student=r["student"], device=str(device),
-                  best_mean_val_esr=best[0], teachers=data["jobs"], log=log,
+                  best_mean_val_esr=best[0], teachers=data["jobs"], log=log, listen=listen,
                   recipe={k: v for k, v in r.items() if not k.startswith("_")})
     (run_dir / "report.json").write_text(json.dumps(report, indent=1))
-
-    # Listening files: validation input, target(s) and the student, all at the same scale.
-    preview = slice(0, min(len(data["xv"]), 15 * RATE))
-    write_wav(run_dir / "preview-input.wav", data["xv"][preview])
-    labels = [j["label"] for j in data["jobs"]] if morph else ["blend"]
-    for i, (label, t) in enumerate(zip(labels, data["val_targets"])):
-        mix = eye[i].tolist() if morph else None
-        write_wav(run_dir / f"preview-{_safe(label)}-teacher.wav", t[preview])
-        write_wav(run_dir / f"preview-{_safe(label)}-student.wav", predict(model, data["xv"][preview], mix, device))
 
     # Exports: the blend itself (mix), or each tone plus any requested blends (morph).
     if morph:

@@ -591,3 +591,66 @@ def test_monitor_log_shows_evaluations(client, services, user, dburi):
     assert lines[1] == "step   1000  loss 0.0800  val ESR 0.0700"
     assert lines[2] == "step   1500"
     assert len(lines) == 3
+
+
+# ---------- listening DIs ----------
+
+def test_runs_listen_with_the_users_dis(client, services, user, dburi, tmp_path):
+    uid, h = user
+    a, b = two_models(client, h)
+    dis = [upload(client, h, f"take {n}.wav", wav_bytes(tmp_path, name=f"d{n}.wav", seconds=1 + n), "di").json()["id"]
+           for n in range(6)]
+    for n, d in enumerate(dis):  # oldest first
+        sql(dburi, "update uploads set created_at = now() - make_interval(mins => %s) where id = %s", (60 - n, d))
+    # A listening list sent by the browser is ignored: the server picks the user's own DIs.
+    r = client.post("/api/train", headers=h, json=blend("lis", [a, b], validation_input=dis[0],
+                                                      listen=[dict(file="../../x", name="evil")]))
+    assert r.status_code == 200, r.text
+    recipe = run_row(dburi, r.json()["id"])["recipe"]
+    assert [e["file"] for e in recipe["listen"]] == [dis[0], dis[5], dis[4], dis[3]]  # scoring DI, then newest
+    assert [e["name"] for e in recipe["listen"]] == ["take 0.wav", "take 5.wav", "take 4.wav", "take 3.wav"]
+
+    # A listening DI deleted before the run starts is left out; the run still starts.
+    run_id = r.json()["id"]
+    assert client.delete(f"/api/uploads/{dis[5]}", headers=h).status_code == 200
+    dispatch(services)
+    start = worker(client, "start", run_id, services.gpu.submitted[-1][1])
+    assert start.status_code == 200, start.text
+    body = start.json()
+    assert [e["file"] for e in body["request"]["listen"]] == [dis[0], dis[4], dis[3]]
+    assert {dis[0], dis[4], dis[3]} <= set(body["downloads"]) and dis[5] not in body["downloads"]
+    assert all(body["downloads"][d]["kind"] == "wav" for d in (dis[4], dis[3]))
+
+
+def test_runs_without_dis_have_no_listen_list(client, user, dburi):
+    uid, h = user
+    r = client.post("/api/train", headers=h, json=blend("plain", two_models(client, h)))
+    assert r.status_code == 200, r.text
+    assert "listen" not in run_row(dburi, r.json()["id"])["recipe"]
+
+
+def test_listening_preview_names_fit_the_output_rules():
+    for n in ("preview-c1-input.wav", "preview-c8-t8-teacher.wav", "preview-c3-t2-student.wav"):
+        assert R.OUTPUT_RE.fullmatch(n)
+
+
+def test_listen_menu_reaches_the_page_cleaned():
+    from server.runs import _clean_listen
+    good = dict(name="Guitar 1", own=False, input="preview-c1-input.wav",
+                tones=[dict(label="blend", teacher="preview-c1-t1-teacher.wav", student="preview-c1-t1-student.wav")])
+    bad = [dict(name="x", input="../../etc/passwd", tones=[]), dict(name="y", input="report.json", tones=[]), "junk",
+           dict(name="z" * 500, own=1, input="preview-c2-input.wav",
+                tones=[dict(label="a", teacher="preview-c2-t1-teacher.wav", student="student.pt")])]
+    out = _clean_listen([good, *bad])
+    assert out[0] == good
+    assert len(out) == 2 and out[1]["name"] == "z" * 60 and out[1]["own"] is True and out[1]["tones"] == []
+    assert _clean_listen(None) == [] and _clean_listen([good] * 40) == [good] * 16
+
+
+def test_the_runs_capture_signal_is_not_a_listening_di(client, user, dburi, tmp_path):
+    uid, h = user
+    sweep = upload(client, h, "my sweep.wav", wav_bytes(tmp_path, name="s.wav", seconds=3), "di").json()["id"]
+    take = upload(client, h, "take.wav", wav_bytes(tmp_path, name="t.wav", seconds=2), "di").json()["id"]
+    r = client.post("/api/train", headers=h, json=blend("cap", two_models(client, h), input=sweep))
+    assert r.status_code == 200, r.text
+    assert [e["file"] for e in run_row(dburi, r.json()["id"])["recipe"]["listen"]] == [take]

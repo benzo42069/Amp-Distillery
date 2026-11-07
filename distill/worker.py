@@ -143,6 +143,16 @@ def fetch_inputs(start: dict, work: Path) -> dict:
             local[ref] = p
         return str(local[ref])
 
+    # DIs used only for listening are optional: one that is gone (deleted meanwhile) or broken is
+    # left out rather than failing the run.
+    keep = []
+    for e in request.get("listen") or []:
+        try:
+            fetch(e.get("file") if isinstance(e, dict) else None, "wav")
+            keep.append(e)
+        except Exception as ex:
+            print(f"Leaving out a listening DI: {ex}", flush=True)
+    request = dict(request, listen=keep)
     try:
         return V.build_recipe(request, lambda t: fetch(t.get("file"), "nam"),
                               lambda key, v: fetch(v, "wav"))
