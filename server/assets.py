@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi.responses import HTMLResponse
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, Response
 from starlette.staticfiles import StaticFiles
 
 # A root-relative .js/.css URL inside quotes or url(...), not already carrying a query.
@@ -46,6 +46,7 @@ class VersionedFiles(StaticFiles):
         super().__init__(*args, **kwargs)
         self.v = asset_version
         self.pages: dict[str, str] = {}
+        self.scripts: dict[str, str] = {}
 
     async def get_response(self, path: str, scope):
         r = await super().get_response(path, scope)
@@ -56,7 +57,15 @@ class VersionedFiles(StaticFiles):
                     self.pages[key] = stamp(Path(key).read_text(), self.v)
                 return HTMLResponse(self.pages[key], headers=PAGE_HEADERS)
             v = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [None])[0]
-            if v is not None:
-                # Only the current version is immutable; a stale or made-up ?v= must not stick for a year.
-                r.headers.update(VERSIONED_HEADERS if v == self.v else {"Cache-Control": "no-cache"})
+            # Only the current version is immutable; a stale or made-up ?v= must not stick for a year,
+            # and an unversioned URL must not pick up Cloudflare's default of four hours either.
+            headers = VERSIONED_HEADERS if v is not None and v == self.v else PAGE_HEADERS
+            if v is not None and str(r.path).endswith(".js"):
+                # A module's own imports ("/auth.js") get the same stamp, so a new index.js never
+                # runs against an old auth.js a browser kept from before the deploy.
+                key = str(r.path)
+                if key not in self.scripts:
+                    self.scripts[key] = stamp(Path(key).read_text(), self.v)
+                return Response(self.scripts[key], media_type=r.media_type, headers=headers)
+            r.headers.update(headers)
         return r
