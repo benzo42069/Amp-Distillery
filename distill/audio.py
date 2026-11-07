@@ -117,6 +117,17 @@ def write_wav(path: str | Path, x: np.ndarray, rate: int = 48000) -> None:
     Path(path).write_bytes(out)
 
 
+def write_wav16(path: str | Path, x: np.ndarray, rate: int = 48000) -> None:
+    """Write mono 16-bit PCM WAV: half the size of float, plenty for listening previews.
+    Samples past full scale are clipped, so scale loud signals down first."""
+    q = np.round(np.clip(np.asarray(x, dtype=np.float64), -1.0, 1.0) * 32767).astype("<i2")
+    body = q.tobytes()
+    fmt = struct.pack("<HHIIHH", PCM, 1, rate, rate * 2, 2, 16)
+    out = b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(body)) + b"WAVE"
+    out += b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(body)) + body
+    Path(path).write_bytes(out)
+
+
 def rms_db(x: np.ndarray) -> float:
     r = float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
     return 20 * np.log10(max(r, 1e-12))

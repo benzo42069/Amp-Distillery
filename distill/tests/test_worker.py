@@ -131,14 +131,32 @@ def _request(name, teachers, steps):
 def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     print(f"full job: {len(teachers)} teachers, {steps} steps")
     t0 = time.time()
-    r = job(api, "full", _request("e2e mix", teachers, steps))
+    di = out.parent / "my-di.wav"
+    write_wav(di, 0.1 * np.sin(np.linspace(0, 2000 * np.pi, 48000 * 3)).astype(np.float32))
+    api.add_file("d0", di)
+    junk = out.parent / "junk-di.wav"
+    junk.write_bytes(b"not a wav")
+    api.add_file("d1", junk)
+    from distill import train as TR
+    clips = TR.listen_clips(dict(_dir=str(out.parent), listen=[dict(path="/no/such.wav"), dict(file="x")]))
+    check([c["name"] for c in clips] == [n for _, n in TR.LISTEN_CLIPS], "missing local listening DIs are skipped")
+    r = job(api, "full", dict(_request("e2e mix", teachers, steps),
+                              listen=[dict(file="d0", name="My DI"), dict(file="d1", name="Broken")]))
     run = api.runs["full"]
     print(f"     {time.time() - t0:.0f} s, result {json.dumps({k: r[k] for k in ('ok', 'best_val_esr', 'steps_done', 'seconds')})}")
     check(r["ok"], f"job succeeded {r.get('error', '')}")
     check(run["done"]["ok"] and run["done"]["steps_done"] == steps, f"done reported all {steps} steps")
     check("e2e mix.nam" in run["uploaded"], "the .nam was uploaded")
-    for f in ("report.json", "student.pt", "preview-blend-student.wav"):
+    for f in ("report.json", "student.pt"):
         check(f in run["uploaded"], f"{f} uploaded")
+    listen = json.loads((out / "full" / "report.json").read_text()).get("listen") or []
+    names = [c["name"] for c in listen]
+    check(names == ["My DI", "Guitar 1", "Guitar 2", "Bass guitar 1", "Bass guitar 2"],
+          f"listening clips are the user's DI, then the built-in ones: {names}")
+    files = [f for c in listen for f in [c["input"]] + [c["tones"][0]["teacher"], c["tones"][0]["student"]]]
+    check(all(f in run["uploaded"] for f in files), f"all {len(files)} listening previews uploaded")
+    check(not any(f.startswith("preview-blend") or f == "preview-input.wav" for f in run["uploaded"]),
+          "no previews on the capture sweep")
     V.check_nam(out / "full" / "e2e mix.nam")
     check(True, "uploaded .nam passes check_nam")
     phases = {p.get("phase") for p in run["progress"]}

@@ -401,6 +401,7 @@ async function refreshDetail() {
 }
 
 function renderDetail(d, keepBlender) {
+  stopPlayers(); // before the new players register, so A/B switching pauses the other one
   const box = $("#runDetail");
   const s = d.summary, p = d.progress || {}, recipe = d.recipe || {};
   const labels = (recipe.teachers || []).map((t) => t.label);
@@ -488,7 +489,11 @@ function renderDetail(d, keepBlender) {
 
   // Listen
   const wavs = new Set(d.files.filter((f) => f.endsWith(".wav")));
-  if (wavs.size) {
+  const clips = ((d.report && Array.isArray(d.report.listen)) ? d.report.listen : [])
+    .filter((c) => c && wavs.has(c.input) && Array.isArray(c.tones));
+  if (clips.length) {
+    kids.push(listenSection(clips, wavs, fileUrl, recipe.mode === "morph"));
+  } else if (wavs.size) { // runs from before the clip menu: one preview, on the run's validation audio
     const url = fileUrl;
     const listen = el("div", { class: "listen" });
     if (wavs.has("preview-input.wav")) {
@@ -520,9 +525,41 @@ function renderDetail(d, keepBlender) {
   if (d.log) {
     kids.push(el("details", { open: s.phase === "failed" ? true : undefined }, el("summary", { class: "explain", style: "cursor:pointer" }, icon("log"), "Log"), el("pre", { class: "log" }, d.log)));
   }
-  stopPlayers();
   box.replaceChildren(...kids);
   box.querySelectorAll("input[type=range]").forEach(paintRange);
+}
+
+/* Listen: a menu of DI clips (the user's own, then the built-in ones), and A/B rows for the
+   chosen clip. The choice is kept by name, so it carries over between runs and refreshes. */
+function listenSection(clips, wavs, url, morph) {
+  const opt = (c) => el("option", { value: String(clips.indexOf(c)) }, c.name);
+  const own = clips.filter((c) => c.own), builtIn = clips.filter((c) => !c.own);
+  const sel = el("select", { id: "listenClip" },
+    own.length ? el("optgroup", { label: "Your DIs" }, own.map(opt)) : null,
+    builtIn.length ? el("optgroup", { label: "Built-in clips" }, builtIn.map(opt)) : null);
+  const at = clips.findIndex((c) => c.name === S.listenClip);
+  sel.value = String(at >= 0 ? at : 0);
+  const rows = el("div", { class: "listen" });
+  const show = () => {
+    const c = clips[Number(sel.value)] || clips[0];
+    S.listenClip = c.name;
+    for (const a of players) a.pause();
+    players.clear();
+    rows.replaceChildren(
+      el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`), el("span")),
+      ...c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student)).map((t) =>
+        el("div", { class: "ab" + (morph ? "" : " single") },
+          morph ? el("span", { class: "lab" }, t.label) : null,
+          player(url(t.teacher), morph ? "A · Original" : "A · Target"),
+          player(url(t.student), "B · New model", true))));
+    rows.querySelectorAll("input[type=range]").forEach(paintRange);
+  };
+  sel.addEventListener("change", show);
+  show();
+  return el("div", {},
+    el("h4", {}, "Listen · A is the target, B is your new model, same level"),
+    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel)),
+    rows);
 }
 
 /* Glass A/B players. Starting one pauses the others, so A/B switching is one tap. */
