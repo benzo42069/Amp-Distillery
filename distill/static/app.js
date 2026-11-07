@@ -497,7 +497,7 @@ function renderDetail(d, keepBlender) {
     const url = fileUrl;
     const listen = el("div", { class: "listen" });
     if (wavs.has("preview-input.wav")) {
-      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed"), el("span")));
+      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed", false, true), el("span")));
     }
     const names = recipe.mode === "morph" ? labels : ["blend"];
     for (const n of names) {
@@ -506,8 +506,9 @@ function renderDetail(d, keepBlender) {
       if (!wavs.has(t)) continue;
       listen.append(el("div", { class: "ab" + (recipe.mode === "morph" ? "" : " single") },
         recipe.mode === "morph" ? el("span", { class: "lab" }, n) : null,
-        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target"),
-        player(url(st), "B · New model", true)));
+        // This layout has no Cab menu, so its players skip the cab (the dry flag).
+        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target", false, true),
+        player(url(st), "B · New model", true, true)));
     }
     kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"), listen));
   }
@@ -544,8 +545,7 @@ function listenSection(clips, wavs, url, morph) {
   const show = () => {
     const c = clips[Number(sel.value)] || clips[0];
     S.listenClip = c.name;
-    for (const a of players) a.pause();
-    players.clear();
+    stopPlayers();
     rows.replaceChildren(
       el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`, false, true), el("span")),
       ...c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student)).map((t) =>
@@ -566,13 +566,21 @@ function listenSection(clips, wavs, url, morph) {
 /* Cabs. Most captures are of an amp head alone, which sounds harsh without a speaker, so A and
    B can play through a cab impulse response: a stock cab or (hosted) one of the user's own.
    It runs in the browser (Web Audio): A and B go through the same cab at the same level, the
-   dry clip never does, and changing cab is instant, on old runs too. Kept by name. */
-const CAB = { list: null, ctx: null, bus: null, chain: null, buffers: new Map(), name: "", turn: 0 };
-// After normalising the IR to unit energy (at 48 kHz), -12 dB lands near the dry level without clipping.
+   dry clip never does, and changing cab is instant, on old runs too. Kept by URL. */
+const CAB = { list: null, ctx: null, bus: null, chain: null, buffers: new Map(), url: "", turn: 0 };
+// After normalising the IR to unit energy (at 48 kHz), -12 dB lands near the dry level. A cab
+// with a big low resonance can still go over full scale, so a limiter sits at the end.
 const CAB_TRIM = 0.25;
-try { CAB.name = localStorage.getItem("distill.cab") || ""; } catch { /* storage blocked */ }
+try { CAB.url = localStorage.getItem("distill.cabUrl") || ""; } catch { /* storage blocked */ }
+const keepCab = (url) => { CAB.url = url; try { localStorage.setItem("distill.cabUrl", url); } catch { /* blocked */ } };
 const routed = new WeakSet();
-window.distillCabsChanged = () => { CAB.list = null; }; // hosted: a cab was deleted from Manage uploads
+// Hosted: a cab was deleted from Manage uploads. Reload the list and redraw, so a deleted cab
+// that was playing comes off at once.
+window.distillCabsChanged = async () => {
+  try { CAB.list = await api("/api/cabs"); } catch { CAB.list = null; }
+  applyCab();
+  if (S.detail) renderDetail(S.detail);
+};
 
 function cabContext() {
   if (!CAB.ctx) {
@@ -592,7 +600,8 @@ function routePlayer(audio, dry) {
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
   if (routed.has(audio)) return;
   routed.add(audio);
-  ctx.createMediaElementSource(audio).connect(dry ? ctx.destination : CAB.bus);
+  audio.webAudio = ctx.createMediaElementSource(audio);
+  audio.webAudio.connect(dry ? ctx.destination : CAB.bus);
 }
 
 async function cabBuffer(c) {
@@ -619,7 +628,7 @@ const allCabs = () => CAB.list ? [...CAB.list.stock, ...CAB.list.uploads] : [];
 /* Point the bus at the chosen cab (or straight out). The newest choice wins a slow load. */
 async function applyCab() {
   const turn = ++CAB.turn;
-  const c = allCabs().find((x) => x.name === CAB.name);
+  const c = allCabs().find((x) => x.url === CAB.url);
   if (!c && !CAB.ctx) return; // nothing routed yet and nothing to do
   if (!cabContext()) return;
   let buffer = null;
@@ -636,8 +645,11 @@ async function applyCab() {
   conv.buffer = buffer;
   const trim = CAB.ctx.createGain();
   trim.gain.value = CAB_TRIM;
-  CAB.bus.connect(conv); conv.connect(trim); trim.connect(CAB.ctx.destination);
-  CAB.chain = [conv, trim];
+  const limit = CAB.ctx.createDynamicsCompressor(); // a limiter: idle until about -1 dBFS
+  limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20;
+  limit.attack.value = 0.002; limit.release.value = 0.1;
+  CAB.bus.connect(conv); conv.connect(trim); trim.connect(limit); limit.connect(CAB.ctx.destination);
+  CAB.chain = [conv, trim, limit];
 }
 
 function cabMsg(text) { const m = $("#cabMsg"); if (m) m.textContent = text || ""; }
@@ -645,12 +657,12 @@ function cabMsg(text) { const m = $("#cabMsg"); if (m) m.textContent = text || "
 function cabPicker() {
   const sel = el("select", { id: "listenCab" }, el("option", { value: "" }, "None (amp only)"));
   const fill = () => {
-    const opt = (c) => el("option", { value: c.name }, c.name);
+    const opt = (c) => el("option", { value: c.url }, c.name);
     const { stock = [], uploads = [] } = CAB.list || {};
     sel.replaceChildren(el("option", { value: "" }, "None (amp only)"),
       stock.length ? el("optgroup", { label: "Stock cabs" }, stock.map(opt)) : null,
       uploads.length ? el("optgroup", { label: "Your cabs" }, uploads.map(opt)) : null);
-    sel.value = allCabs().some((c) => c.name === CAB.name) ? CAB.name : "";
+    sel.value = allCabs().some((c) => c.url === CAB.url) ? CAB.url : "";
   };
   const load = async () => {
     try { CAB.list = await api("/api/cabs"); } catch { CAB.list = CAB.list || { stock: [], uploads: [] }; }
@@ -659,8 +671,7 @@ function cabPicker() {
   };
   if (CAB.list) fill(); else load();
   sel.addEventListener("change", () => {
-    CAB.name = sel.value;
-    try { localStorage.setItem("distill.cab", CAB.name); } catch { /* storage blocked */ }
+    keepCab(sel.value);
     cabMsg("");
     applyCab();
   });
@@ -681,7 +692,7 @@ function cabPicker() {
         if (!r.ok) throw new Error(j.error || j.detail || `Upload failed (${r.status})`);
         CAB.list = await api("/api/cabs");
         const mine = CAB.list.uploads.find((c) => c.id === j.id);
-        if (mine) { CAB.name = mine.name; try { localStorage.setItem("distill.cab", CAB.name); } catch { /* blocked */ } }
+        if (mine) keepCab(mine.url);
         fill();
         applyCab();
         cabMsg(j.duplicate ? `${f.name} was already uploaded.` : "");
@@ -696,7 +707,10 @@ function cabPicker() {
 
 /* Glass A/B players. Starting one pauses the others, so A/B switching is one tap. */
 const players = new Set();
-function stopPlayers() { for (const a of players) a.pause(); players.clear(); }
+function stopPlayers() {
+  for (const a of players) { a.pause(); if (a.webAudio) a.webAudio.disconnect(); } // let a dropped player go
+  players.clear();
+}
 const fmtT = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
 function player(src, cap, isB, dry) {
   const audio = new Audio();

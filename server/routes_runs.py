@@ -363,8 +363,10 @@ def register(app, s, current_user) -> None:
                 return _err("link expired or invalid", 403)
             if not f.is_file():
                 return _err("Not found.", 404)
-            return FileResponse(f, filename=download, content_disposition_type="attachment") if download \
-                else FileResponse(f)
+            # Like Supabase's: the page plays previews through Web Audio, which needs CORS.
+            cors = {"Access-Control-Allow-Origin": "*"}
+            return FileResponse(f, filename=download, content_disposition_type="attachment", headers=cors) \
+                if download else FileResponse(f, headers=cors)
 
         @app.put("/_storage/{bucket}/{path:path}")
         async def storage_put(bucket: str, path: str, exp: int, sig: str, request: Request):

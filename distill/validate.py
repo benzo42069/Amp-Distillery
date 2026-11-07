@@ -32,11 +32,11 @@ ARCHITECTURES = ("WaveNet", "LSTM", "SlimmableContainer")  # what the Rust rende
 MAX_DI_BYTES = 50 * 1024 * 1024
 MAX_LISTEN_DIS = 4  # the user's own DIs each run renders listening previews on
 MAX_DI_SECONDS = 4 * 60
-MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000
+MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000  # resampled to 48 kHz when used (audio.load_di)
 MAX_CAB_BYTES = 4 * 1024 * 1024  # a cab impulse response: a short WAV, played in the browser
 MAX_CAB_SECONDS = 3
 # Speaker cabs everyone can play previews through (distill/static/cabs), as (file, name).
-STOCK_CABS = (("mesa-v30-4x12.wav", "Mesa 4x12 V30"), ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))  # resampled to 48 kHz when used (audio.load_di)
+STOCK_CABS = (("mesa-v30-4x12.wav", "Mesa 4x12 V30"), ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))
 
 
 def build_recipe(body: dict, teacher_path: Callable[[dict], str],
