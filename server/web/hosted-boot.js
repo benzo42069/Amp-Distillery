@@ -58,8 +58,6 @@
     lastBalance = me.balance;
     const pill = $("#credits");
     if (pill) pill.textContent = `${me.balance.toLocaleString("en-US")} credits`;
-    const who = $("#who");
-    if (who) who.textContent = me.email || "";
     window.dispatchEvent(new CustomEvent("distill:me", { detail: me }));
     return me;
   }
@@ -71,7 +69,7 @@
     if (!bar) return;
     bar.classList.add("hosted");
     bar.append(h("span", { class: "who" },
-      h("a", { id: "who", class: "ghost-link", href: "/account.html", title: "Your account" }),
+      h("a", { id: "who", class: "ghost-link", href: "/account.html", title: "Your account" }, "Account"),
       h("a", { class: "credits-pill", id: "credits", href: "/credits.html", title: "Buy credits" }, "…"),
       h("button", { class: "ghost", type: "button", onclick: async () => (await auth()).signOut() }, "Sign out")));
   }

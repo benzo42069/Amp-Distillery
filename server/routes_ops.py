@@ -1,7 +1,7 @@
 """M5 routes: the account page's API, the health report, rate limits and security headers.
 
   GET    /api/account               what we hold for the signed-in user
-  DELETE /api/account {confirm}     delete it all (confirm = the account's email, or DELETE)
+  DELETE /api/account {confirm}     delete it all (confirm = DELETE)
   GET    /healthz                   database, dispatcher heartbeat, queue; 503 when unhealthy
 """
 from __future__ import annotations
@@ -52,11 +52,9 @@ def register(app, s, current_user) -> None:
     @app.delete("/api/account")
     def delete_account(body: dict, user: User = Depends(current_user)):
         s.limit("account", user.id)
-        # The page shows the profile email; the token's email is accepted too in case they differ.
-        prof = s.db.one("select email from profiles where user_id = %s", (user.id,))
-        wants = {e.strip().lower() for e in (user.email, prof["email"] if prof else None) if e} or {"delete"}
-        if str(body.get("confirm") or "").strip().lower() not in wants:
-            raise ValueError("Type your email address to confirm." if user.email else "Type DELETE to confirm.")
+        # DELETE, not the email: the site never shows the email (an Apple relay address is unguessable).
+        if str(body.get("confirm") or "").strip().lower() != "delete":
+            raise ValueError("Type DELETE to confirm.")
         try:
             did = O.delete_account(s.db, s.storage, s.auth_admin, user.id)
         except O.AccountBusy:

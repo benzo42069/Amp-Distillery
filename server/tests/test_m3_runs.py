@@ -545,3 +545,19 @@ def test_oversized_upload_refused_before_reading(client, user):
     r = client.post("/api/uploads", headers=dict(h, **{"content-length": str(200 * 1024 * 1024)}),
                     content=b"x" * 10)
     assert r.status_code == 413
+
+
+def test_monitor_log_shows_evaluations(client, services, user, dburi):
+    """The hosted monitor's log lists each evaluation while training, like the local log."""
+    uid, h = user
+    run_id, token, _ = started(client, services, user, name="log test")
+    assert "Getting the amps ready" in client.get("/api/runs/log test", headers=h).json()["log"]
+    log = [dict(step=500, loss=0.1, val_esr=[0.04, 0.06], seconds=10),
+           dict(step=1000, loss=0.08, val_esr=[0.07, 0.07], seconds=20),
+           dict(step=1500, loss="bad", val_esr=["x", 1e9]), "junk"]
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=1500, steps=2000, log=log))
+    lines = client.get("/api/runs/log test", headers=h).json()["log"].splitlines()
+    assert lines[0] == "step    500  loss 0.1000  val ESR 0.0500  *best"
+    assert lines[1] == "step   1000  loss 0.0800  val ESR 0.0700"
+    assert lines[2] == "step   1500"
+    assert len(lines) == 3

@@ -30,7 +30,7 @@
       first if you have bought credits you haven't used. We keep payment records and the credit history
       (without your account) because tax law requires it. This can't be undone.</p>
     <div class="field">
-      <label for="confirm" id="confirm-label">Type your email address to confirm</label>
+      <label for="confirm" id="confirm-label">Type DELETE to confirm</label>
       <input id="confirm" type="text" autocomplete="off" spellcheck="false">
     </div>
     <p><button type="button" class="ghost danger" id="delete" disabled>Delete my account</button></p>
@@ -51,15 +51,14 @@ async function boot() {
   $("#credits").textContent = `${n(a.balance)} credits`;
   const facts = $("#facts");
   facts.replaceChildren();
-  const rows = [["Email", a.email || "(none)"], ["Joined", a.created_at ? new Date(a.created_at).toLocaleDateString() : "–"],
+  const rows = [["Joined", a.created_at ? new Date(a.created_at).toLocaleDateString() : "–"],
                 ["Credits", n(a.balance)], ["Uploads", `${n(a.uploads)} files, ${mb(a.storage_bytes)}`], ["Runs", n(a.runs)]];
   for (const [k, v] of rows) {
     const dt = document.createElement("dt"); dt.textContent = k;
     const dd = document.createElement("dd"); dd.textContent = v;
     facts.append(dt, dd);
   }
-  const want = (a.email || "DELETE").trim().toLowerCase();
-  if (!a.email) $("#confirm-label").textContent = "Type DELETE to confirm";
+  const want = "delete";
   $("#confirm").oninput = () => { $("#delete").disabled = $("#confirm").value.trim().toLowerCase() !== want; };
   if (a.active_runs) say("A run is training. Stop it, or wait for it to finish, before deleting your account.", "wait");
   $("#delete").onclick = async () => {

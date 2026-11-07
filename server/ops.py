@@ -40,7 +40,7 @@ def account(db, user_id: str) -> dict:
                       "(select count(*) from runs where user_id = %(u)s and status = any(%(a)s)) as active",
                       dict(u=user_id, a=list(R.ACTIVE))).fetchone()
         bal = C.balance(c, user_id)
-    return dict(email=p["email"] if p else None, created_at=p["created_at"].isoformat() if p else None,
+    return dict(created_at=p["created_at"].isoformat() if p else None,
                 storage_bytes=p["storage_bytes"] if p else 0, uploads=n["uploads"], runs=n["runs"],
                 active_runs=n["active"], balance=bal)
 
