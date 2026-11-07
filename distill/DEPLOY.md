@@ -108,7 +108,7 @@ The worker then talks to the API at `DISTILL_API_URL`. Every call sends
 | Call | Sends | Gets back |
 |---|---|---|
 | `POST /worker/start` | `run_id` | `request` (the blend request, with upload ids in place of paths) and `downloads` (`{id: {url, kind}}`, signed links) |
-| `POST /worker/progress`, every 3 s | `progress.json`, new monitor snapshots (at most 80), the snapshot target once | `stop_requested` |
+| `POST /worker/progress`, every 1 s | `progress.json`, new monitor snapshots (at most 80), the snapshot target once | `stop_requested` |
 | `POST /worker/uploads` | the output files' names and sizes | a signed PUT link for each |
 | `POST /worker/done` | `ok`, `error`, `stopped`, `timed_out`, `best_val_esr`, `steps_done`, `files`, timings, the last 40 log lines | — |
 
