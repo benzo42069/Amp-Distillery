@@ -18,6 +18,13 @@ import httpx
 BUCKETS = ("uploads", "outputs")
 
 
+def _encoded(link: str) -> str:
+    """Supabase returns signed links with the object path as-is, so a run named "a b" gives a
+    URL with a space that HTTP clients refuse. Encode the path (leaving any %XX already there)."""
+    path, sep, query = link.partition("?")
+    return quote(path, safe="/%") + sep + query
+
+
 def _check(bucket: str, path: str) -> None:
     if bucket not in BUCKETS:
         raise ValueError(f"unknown bucket {bucket}")
@@ -55,7 +62,7 @@ class SupabaseStorage:
         _check(bucket, path)
         r = self.http.post(f"{self.base}/object/sign/{bucket}/{quote(path)}", json={"expiresIn": int(ttl)})
         r.raise_for_status()
-        url = self.base + r.json()["signedURL"]
+        url = self.base + _encoded(r.json()["signedURL"])
         if filename:
             url += "&download=" + quote(filename)
         return url
@@ -65,7 +72,7 @@ class SupabaseStorage:
         _check(bucket, path)
         r = self.http.post(f"{self.base}/object/upload/sign/{bucket}/{quote(path)}", headers={"x-upsert": "true"})
         r.raise_for_status()
-        return self.base + r.json()["url"]
+        return self.base + _encoded(r.json()["url"])
 
     def size(self, bucket: str, path: str) -> int | None:
         _check(bucket, path)
