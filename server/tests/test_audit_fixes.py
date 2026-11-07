@@ -252,3 +252,49 @@ def test_upload_delete_survives_a_failing_queue(client, services, user, dburi, m
     monkeypatch.setattr(services.storage, "delete", lambda *a: (_ for _ in ()).throw(RuntimeError("storage down")))
     monkeypatch.setattr(O, "_queue_deletes", lambda *a: (_ for _ in ()).throw(RuntimeError("db down")))
     assert client.delete(f"/api/uploads/{a}", headers=h).json() == dict(ok=True)
+
+
+def test_sweep_leaves_an_upload_that_finished_meanwhile(client, services, user, dburi):
+    uid, h = user
+    a = upload(client, h, "Late.nam", nam_bytes("late")).json()["id"]
+    sql(dburi, "update uploads set validated = false, created_at = now() - interval '2 days' where id = %s", (a,))
+
+    class FinishesMeanwhile:  # the upload completes between the sweep's select and its delete
+        def __init__(self, db):
+            self.db = db
+
+        def all(self, *a):
+            rows = self.db.all(*a)
+            sql(dburi, "update uploads set validated = true where id = %s", (rows[0]["id"],))
+            return rows
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+    O.sweep_orphans(FinishesMeanwhile(services.db), services.storage)
+    assert f"uploads/{uid}/{a}.nam" in stored_files(services)
+    assert sql(dburi, "select count(*) from pending_deletes")[0][0] == 0
+
+
+def test_a_failed_put_leaves_no_file(client, services, user, monkeypatch):
+    uid, h = user
+    real = services.storage.put
+
+    def stored_then_failed(*a, **k):
+        real(*a, **k)
+        raise RuntimeError("timed out reading the reply")
+    monkeypatch.setattr(services.storage, "put", stored_then_failed)
+    assert upload(client, h, "a.nam", nam_bytes("A")).status_code == 503
+    assert not any(p.startswith(f"uploads/{uid}/") for p in stored_files(services))
+
+
+def test_an_upload_replaced_while_storing_leaves_no_file(client, services, user, dburi, monkeypatch):
+    uid, h = user
+    real = services.storage.put
+
+    def replaced_meanwhile(bucket, path, *a, **k):
+        real(bucket, path, *a, **k)
+        sql(dburi, "delete from uploads where storage_path = %s", (path,))
+    monkeypatch.setattr(services.storage, "put", replaced_meanwhile)
+    assert upload(client, h, "a.nam", nam_bytes("A")).status_code == 503
+    assert not any(p.startswith(f"uploads/{uid}/") for p in stored_files(services))

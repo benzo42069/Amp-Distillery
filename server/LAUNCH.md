@@ -64,7 +64,7 @@ the setup steps.
 - [ ] **Uptime check on `/healthz`** every minute (Better Stack, UptimeRobot or the host's own), alerting
       by email or phone.
 - [ ] **Log alerts on `ALERT`:** every line the API prints that needs a person starts with `ALERT`. That
-      covers a payment that couldn't be applied, a failed storage delete during account deletion, and a
+      covers a payment that couldn't be applied, a failed storage delete (queued for the hourly retry), and a
       failed retention sweep. Point a log alert at that word.
 - [ ] RunPod spend alert (above) and a weekly look at the RunPod bill against credits sold.
 

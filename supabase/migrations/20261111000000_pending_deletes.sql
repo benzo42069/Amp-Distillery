@@ -1,4 +1,4 @@
--- Storage files whose delete failed during account deletion. The rows that named them are already
+-- Storage files whose delete failed (account deletion, deleted or abandoned uploads). The rows that named them are already
 -- gone, so this is the only record; the hourly sweep retries them until storage confirms.
 create table if not exists public.pending_deletes (
   id         bigserial primary key,

@@ -48,8 +48,9 @@ it accepts tokens signed with a dev-only secret, for testing the API by hand.
    in `supabase/migrations/` into the SQL editor, in name order. The second file creates the
    private `uploads` and `outputs` buckets.
 3. **Auth → URL configuration.** Set the Site URL to `https://ampdistillery.com`. Add these
-   redirect URLs: `https://ampdistillery.com/app.html`, `https://www.ampdistillery.com/app.html`, and
-   `http://127.0.0.1:8780/app.html` for local work. If you later give Supabase Auth a custom domain,
+   redirect URLs, each on both `https://ampdistillery.com` and `https://www.ampdistillery.com`:
+   `/app.html`, `/reset.html` and `/?from=confirm` (six in all; `web/auth.js` builds them from the
+   page's origin). Local work uses the dev login, which needs none. If you later give Supabase Auth a custom domain,
    the token issuer changes: set `SUPABASE_URL` to that domain too, or every sign-in is refused.
 4. **Auth → Providers.**
    - *Email:* turn it on. Turn on "Confirm email". Set **Email OTP length to 6**: the sign-in page

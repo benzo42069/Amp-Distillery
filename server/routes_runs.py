@@ -205,16 +205,30 @@ def register(app, s, current_user) -> None:
                         "application/json" if kind == "teacher" else "audio/wav")
         except Exception:
             _drop_upload(upload_id, user.id)
+            # The put may have stored the file before failing (a timeout on the reply, say).
+            O.delete_or_queue(db, storage, "uploads", [path], f"failed upload {upload_id}")
             raise HTTPException(503, "Storage is unavailable right now. Try again.") from None
-        db.one("update uploads set validated = true where id = %s returning id", (upload_id,))
+        if not db.one("update uploads set validated = true where id = %s returning id", (upload_id,)):
+            # The put took so long that a retry of the same file replaced this row meanwhile.
+            O.delete_or_queue(db, storage, "uploads", [path], f"superseded upload {upload_id}")
+            raise HTTPException(503, "That upload took too long. Try again.")
         return dict(ok=True, id=upload_id, duplicate=False)
 
-    def _drop_upload(upload_id: str, uid: str) -> dict | None:
+    def _drop_upload(upload_id: str, uid: str, check_busy: bool = False) -> dict | None:
         with db.tx() as c:
             try:
                 C.lock_profile(c, uid)
             except LookupError:  # no profile yet, so no uploads either
                 return None
+            if check_busy:
+                # Under the profile lock, so a run can't be queued on the file between check and delete.
+                busy = c.execute(
+                    "select name from runs where user_id = %s and status = any(%s) and (recipe->>'input' = %s or "
+                    "recipe->>'validation_input' = %s or recipe->'teachers' @> %s::jsonb) limit 1",
+                    (uid, ["queued", *R.ACTIVE], upload_id, upload_id,
+                     json.dumps([{"file": upload_id}]))).fetchone()
+                if busy:
+                    raise R.Conflict(f"“{busy['name']}” is using this file. Delete it after that run ends.")
             row = c.execute("delete from uploads where id = %s and user_id = %s returning size, storage_path",
                             (upload_id, uid)).fetchone()
             if row:
@@ -228,13 +242,7 @@ def register(app, s, current_user) -> None:
             uuid.UUID(upload_id)
         except ValueError:
             raise R.NotFound(upload_id) from None
-        busy = db.one(
-            "select name from runs where user_id = %s and status = any(%s) and (recipe->>'input' = %s or "
-            "recipe->>'validation_input' = %s or recipe->'teachers' @> %s::jsonb) limit 1",
-            (user.id, ["queued", *R.ACTIVE], upload_id, upload_id, json.dumps([{"file": upload_id}])))
-        if busy:
-            raise R.Conflict(f"“{busy['name']}” is using this file. Delete it after that run ends.")
-        row = _drop_upload(upload_id, user.id)
+        row = _drop_upload(upload_id, user.id, check_busy=True)
         if row is None:
             raise R.NotFound(upload_id)
         O.delete_or_queue(db, storage, "uploads", [row["storage_path"]], f"deleted upload {upload_id}")
