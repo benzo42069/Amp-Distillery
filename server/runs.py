@@ -7,7 +7,8 @@ rows are written only when that update returned a row, in the same transaction. 
     queued    -> cancelled  user cancels                          full release
     queued    -> starting   dispatcher                            -
     starting  -> queued     no RunPod job id after 2 minutes      - (resubmitted)
-    starting  -> failed     RunPod rejects it, or 15 minutes      full release
+    starting  -> failed     RunPod rejects it, its job ends       full release
+                            before /worker/start, or 15 minutes
     starting  -> training   worker calls /worker/start            -
     training  -> exporting  worker reports the export phase       -
     training/exporting -> done    finished or stopped by the user release + charge for steps done
@@ -34,6 +35,7 @@ STUCK_NO_JOB_S = 120
 STUCK_STARTING_S = 15 * 60
 NO_PROGRESS_S = 10 * 60
 LIMIT_SLACK_S = 5 * 60  # the worker stops itself at the limit; the watchdog acts after this
+JOB_DEAD = ("FAILED", "CANCELLED", "TIMED_OUT")  # RunPod job states that mean no worker is coming
 SNAPSHOTS_KEPT = 80
 DEFAULT_RUN_S = 8 * 60  # until there are finished runs to average
 GPU_WAIT_S = 90  # typical wait for a GPU before training starts (started_at counts from training start)
@@ -205,8 +207,14 @@ def watchdog_once(db, gpu) -> list[str]:
         "extract(epoch from now() - coalesce(last_progress_at, started_at)) as quiet from runs "
         "where status = any(%s)", (list(ACTIVE),))
     for r in rows:
-        reason = None
-        if r["status"] == "starting" and r["age"] > STUCK_STARTING_S:
+        reason = internal = None
+        job = _job_state(gpu, r["runpod_job_id"]) if r["runpod_job_id"] else None
+        if job and (job[0] in JOB_DEAD or (job[0] == "COMPLETED" and r["status"] == "starting")):
+            # The worker is gone. In 'starting' even COMPLETED counts: it ended without /worker/start.
+            reason = ("Our GPU worker couldn't start this run." if r["status"] == "starting"
+                      else "The GPU running this stopped unexpectedly.")
+            internal = f"watchdog: RunPod job {job[0]}" + (f": {job[1]}" if job[1] else "")
+        elif r["status"] == "starting" and r["age"] > STUCK_STARTING_S:
             reason = "The run didn't start on a GPU in time."
         elif r["status"] != "starting" and r["quiet"] > NO_PROGRESS_S:
             reason = "We lost contact with the GPU running this."
@@ -222,15 +230,23 @@ def watchdog_once(db, gpu) -> list[str]:
                     (r["status"], r["last_progress_at"], r["started_at"]):
                 continue
             failed = _finish_failed(c, r["id"], (r["status"],), reason + " Your credits were returned.",
-                                    internal=f"watchdog: {reason}")
+                                    internal=internal or f"watchdog: {reason}")
         if failed:
-            did.append(f"failed {r['id']}: {reason}")
-            if r["runpod_job_id"]:
+            did.append(f"failed {r['id']}: {reason}" + (f" ({internal})" if internal else ""))
+            if r["runpod_job_id"] and not internal:  # a job RunPod already ended needs no cancel
                 try:
                     gpu.cancel(r["runpod_job_id"])
                 except Exception as e:
                     did.append(f"cancel {r['runpod_job_id']} failed: {e!r}")
     return did
+
+
+def _job_state(gpu, job_id: str) -> tuple[str, str] | None:
+    """RunPod's view of a job, or None when it can't be asked (the timers still apply)."""
+    try:
+        return gpu.status(job_id) if hasattr(gpu, "status") else None
+    except Exception:
+        return None
 
 
 # ---------- worker calls ----------
@@ -404,13 +420,16 @@ def _phase(r: dict) -> str:
     return r["status"]
 
 
-def summary(r: dict, position: int | None = None, wait_s: float | None = None) -> dict:
+def summary(r: dict, position: int | None = None, wait_s: float | None = None,
+            waiting_on: str | None = None) -> dict:
     recipe = r["recipe"] or {}
     best = r["best_esr"]
     return dict(name=r["name"], id=str(r["id"]), status=r["status"], phase=_phase(r), live=r["status"] in ("queued",) + ACTIVE,
                 mode=recipe.get("mode"), teachers=[t.get("label") for t in recipe.get("teachers", [])],
                 best=best, steps=r["steps"], credits=r["credits_held"], stop_requested=r["stop_requested"],
                 queue_position=position, wait_s=wait_s, error=r["error"],
+                # A queued run waits for its owner's active run first (one at a time per account).
+                waiting_on=waiting_on if r["status"] == "queued" else None,
                 queued_at=r["queued_at"].isoformat() if r["queued_at"] else None)
 
 
@@ -429,8 +448,8 @@ def list_runs(db, user_id: str) -> dict:
     with db.tx() as c:
         rows = c.execute("select * from runs where user_id = %s order by queued_at desc limit 200", (user_id,)).fetchall()
         pos, per = queue_info(c)
-    runs = [summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None) for r in rows]
     running = next((r["name"] for r in rows if r["status"] in ACTIVE), None)
+    runs = [summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None, running) for r in rows]
     return dict(runs=runs, running=running)
 
 
@@ -440,7 +459,9 @@ def detail(db, storage, user_id: str, name: str) -> dict:
         if r is None:
             raise NotFound(name)
         pos, per = queue_info(c)
-    s = summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None)
+        busy = c.execute("select name from runs where user_id = %s and status = any(%s) limit 1",
+                         (user_id, list(ACTIVE))).fetchone()
+    s = summary(r, pos.get(r["id"]), pos[r["id"]] * per if r["id"] in pos else None, busy and busy["name"])
     prefix = output_prefix(user_id, r["id"])
     files = sorted(n for n in r["outputs"] if n.endswith((".nam", ".wav")))
     urls = {n: storage.download_url("outputs", f"{prefix}/{n}", 3600, filename=n if n.endswith(".nam") else None)
@@ -452,6 +473,8 @@ def detail(db, storage, user_id: str, name: str) -> dict:
 
 def _status_text(r: dict, s: dict) -> str:
     if r["status"] == "queued":
+        if s.get("waiting_on"):
+            return f"Waiting for your run \"{s['waiting_on']}\" to finish. This one starts right after."
         return f"Waiting in the queue (position {s['queue_position']})."
     if r["status"] == "failed":
         return r["error"] or "This run failed."

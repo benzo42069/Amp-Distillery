@@ -26,6 +26,14 @@ class RunPod:
         """Only the watchdog cancels a job: it kills the run and loses its best model."""
         self.http.post(f"{self.base}/cancel/{job_id}").raise_for_status()
 
+    def status(self, job_id: str) -> tuple[str, str]:
+        """RunPod's state for a job (IN_QUEUE, IN_PROGRESS, COMPLETED, FAILED, CANCELLED,
+        TIMED_OUT) and its error text, if any."""
+        r = self.http.get(f"{self.base}/status/{job_id}")
+        r.raise_for_status()
+        j = r.json()
+        return str(j.get("status") or ""), str(j.get("error") or "")[:300]
+
 
 class InProcess:
     """Runs the real worker (distill.worker.run_job) in a thread against this API, for local
@@ -51,6 +59,10 @@ class InProcess:
     def cancel(self, job_id: str) -> None:
         self.cancelled.append(job_id)  # the thread can't be killed; it reports to a run that has moved on
 
+    def status(self, job_id: str) -> tuple[str, str]:
+        t = self.jobs.get(job_id)
+        return ("IN_PROGRESS" if t is None or t.is_alive() else "COMPLETED"), ""
+
 
 class Recorder:
     """Records submissions without running anything; tests drive the worker calls by hand."""
@@ -59,6 +71,10 @@ class Recorder:
         self.submitted: list[tuple[str, str]] = []
         self.cancelled: list[str] = []
         self.fail = fail
+        self.states: dict[str, tuple[str, str]] = {}  # tests set a job's RunPod state here
+
+    def status(self, job_id: str) -> tuple[str, str]:
+        return self.states.get(job_id, ("IN_PROGRESS", ""))
 
     def submit(self, run_id: str, token: str) -> str:
         if self.fail:

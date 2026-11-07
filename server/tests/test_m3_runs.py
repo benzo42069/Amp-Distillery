@@ -398,6 +398,50 @@ def test_watchdog_leaves_healthy_runs(client, services, user, dburi):
     assert run_row(dburi, run_id)["status"] == "training"
 
 
+
+@pytest.mark.parametrize("state,status", [("FAILED", "starting"), ("COMPLETED", "starting"),
+                                          ("TIMED_OUT", "training"), ("CANCELLED", "training")])
+def test_watchdog_fails_at_once_when_runpod_ended_the_job(client, services, user, dburi, state, status):
+    """A worker that dies before (or while) training frees the run on the next pass, not after 15 minutes."""
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    sql(dburi, "update runs set status = %s where id = %s", (status, run_id))
+    services.gpu.states["job-1"] = (state, "worker crashed")
+    did = R.watchdog_once(services.db, services.gpu)
+    assert any("failed" in d and state in d for d in did), did
+    row = run_row(dburi, run_id)
+    assert row["status"] == "failed" and bal(dburi, uid) == 34000
+    assert "worker crashed" in row["internal_error"]
+    assert services.gpu.cancelled == []  # RunPod already ended it
+
+
+def test_watchdog_keeps_live_and_finished_training_jobs(client, services, user, dburi):
+    """COMPLETED while training is the worker's done post on its way; unknown state means wait."""
+    run_id, token, _ = started(client, services, user)
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=10))
+    for state in ("IN_PROGRESS", "IN_QUEUE", "COMPLETED"):
+        services.gpu.states["job-1"] = (state, "")
+        assert R.watchdog_once(services.db, services.gpu) == []
+
+    def broken(job_id):
+        raise RuntimeError("RunPod is down")
+    services.gpu.status = broken
+    assert R.watchdog_once(services.db, services.gpu) == []
+    assert run_row(dburi, run_id)["status"] == "training"
+
+
+def test_queued_run_names_the_run_it_waits_for(client, services, user):
+    uid, h = user
+    a, b = two_models(client, h)
+    client.post("/api/train", headers=h, json=blend("one", [a]))
+    dispatch(services)
+    client.post("/api/train", headers=h, json=blend("two", [b]))
+    assert dispatch(services) is None  # one run per account at a time
+    d = client.get("/api/runs/two", headers=h).json()
+    assert d["summary"]["waiting_on"] == "one" and '"one"' in d["log"]
+    runs = {r["name"]: r for r in client.get("/api/runs", headers=h).json()["runs"]}
+    assert runs["two"]["waiting_on"] == "one" and runs["one"]["waiting_on"] is None
+
 # ---------- the ledger and pages ----------
 
 def test_ledger_matches_profile_math(client, services, user, dburi):
