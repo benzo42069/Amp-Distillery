@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -327,22 +328,27 @@ def run_job(job: dict) -> dict:
         env.setdefault("DISTILL_RENDER_MEMORY_MB", "8192")
         relay = Relay(api, run_dir)
         with open(log_path, "w") as log:
+            # Its own process group, so the teacher renderers it starts go with it if it crashes
+            # or is killed (they would otherwise keep the CPU busy into the next job).
             proc = subprocess.Popen([sys.executable, "-u", "-m", "distill", "train", str(rp), "--out", str(runs)],
-                                    cwd=HERE.parent, env=env, stdout=log, stderr=subprocess.STDOUT)
+                                    cwd=HERE.parent, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
             relay.start()
             t_train = time.time()
             killed = False
-            while proc.poll() is None:
-                elapsed = time.time() - t_train
-                if elapsed > limit and not result["timed_out"]:
-                    print(f"Time limit ({limit:.0f} s) reached; stopping with the best model.", flush=True)
-                    result["timed_out"] = True
-                    relay.request_stop()
-                if elapsed > limit + GRACE:
-                    proc.kill()
-                    killed = True
-                    break
-                time.sleep(1)
+            try:
+                while proc.poll() is None:
+                    elapsed = time.time() - t_train
+                    if elapsed > limit and not result["timed_out"]:
+                        print(f"Time limit ({limit:.0f} s) reached; stopping with the best model.", flush=True)
+                        result["timed_out"] = True
+                        relay.request_stop()
+                    if elapsed > limit + GRACE:
+                        killed = True
+                        break
+                    time.sleep(1)
+            finally:
+                _kill_group(proc)
             proc.wait()
             relay.finished.set()
             relay.join(timeout=TIMEOUT + 5)
@@ -397,6 +403,14 @@ def _tail(p: Path, n: int) -> str:
         return "\n".join(p.read_text(errors="replace").splitlines()[-n:])
     except OSError:
         return ""
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """End the train process if it is still running, and anything it left in its group."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # the group is already empty
 
 
 def _failure_message(log_path: Path) -> str:
