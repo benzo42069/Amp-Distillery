@@ -173,6 +173,7 @@ function addSnapshot(s) {
     shareTrail.push(s.shares.slice());
     if (shareTrail.length > 14) shareTrail.shift();
   }
+  if (typeof s.esr === "number" && s.esr > 0) runBest = Math.min(runBest, s.esr);
   if (atom) { atomQueue.push(s); if (atomQueue.length > 14) atomQueue.splice(0, atomQueue.length - 14); }
 }
 
@@ -547,6 +548,7 @@ function placeLabels() {
  * while they have none yet). The two blocks of layers are two shells. */
 
 let view = "wave", atom = null, lastSnapAt = -1e9;
+let runBest = Infinity; // the run's best error so far, from every snapshot and the run's own best, even ones the atom never replays
 const ATOM = { shells: [3.0, 4.6], orbit: 7.2 };
 const RED = new THREE.Color(0xff5c5c), WHITE = new THREE.Color(0xffffff);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
@@ -646,13 +648,13 @@ const atomQueue = [], ATOM_STEP_MS = 260;
 const progressOf = (e) => (Number.isFinite(e) && e > 0 ? Math.min(1, Math.max(0, Math.log10(Math.min(e, 1)) / Math.log10(DONE_ESR))) : 0);
 
 function atomSnapshot(s) {
-  if (typeof s.esr === "number" && s.esr > 0) atom.best = Math.min(atom.best, s.esr);
+  atom.best = Math.min(atom.best, runBest);
   if (!s.neurons) return;
   const { t, m } = s.neurons, N = atom.N, g = atom.aim.g;
-  const lit = progressOf(atom.best) * N, soft = Math.max(3, 0.05 * N);
+  const lit = Math.floor(progressOf(atom.best) * N);
   // Learned neurons stay learned; the rest learn in order of energy, strongest first.
   const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => (g[b] >= 0.5) - (g[a] >= 0.5) || m[b] - m[a]);
-  order.forEach((i, r) => { g[i] = Math.max(g[i], Math.min(1, Math.max(0, (lit - r) / soft + 0.5))); });
+  order.forEach((i, r) => { if (r < lit) g[i] = 1; });
   let mmax = 1e-9;
   for (let i = 0; i < N; i++) mmax = Math.max(mmax, m[i]);
   atom.byTeacher = teachers.map(() => []);
@@ -681,7 +683,9 @@ const tmpColor = new THREE.Color(), teacherColor = new THREE.Color(), tmpA = new
 function updateAtom(dt) {
   if (!atom) return;
   const nowMs = performance.now();
-  if (atomQueue.length && nowMs - atom.applied >= ATOM_STEP_MS) { atom.applied = nowMs; atomSnapshot(atomQueue.shift()); }
+  // With reduced motion nothing animates (frames draw only on change), so take them all at once.
+  if (reduceMotion) while (atomQueue.length) atomSnapshot(atomQueue.shift());
+  else if (atomQueue.length && nowMs - atom.applied >= ATOM_STEP_MS) { atom.applied = nowMs; atomSnapshot(atomQueue.shift()); }
   if (view !== "atom") return;
   const k = reduceMotion ? 1 : 1 - Math.exp(-dt / 400), sec = dt / 1000;
   const w = atom.wake; // eases to 0 before the monitor goes to sleep, so motion settles instead of freezing
@@ -708,7 +712,7 @@ function updateAtom(dt) {
   const cos = atom.spin.map(Math.cos), sin = atom.spin.map(Math.sin), ft = d * 0.8;
   for (let i = 0; i < atom.N; i++) {
     const sh = Math.min(atom.shellOf[i], 1), b = atom.base[i], o = i * 3, sw = atom.sway;
-    atom.grow[i] += (atom.aim.g[i] - atom.grow[i]) * k * 0.5;
+    atom.grow[i] += (atom.aim.g[i] - atom.grow[i]) * (reduceMotion ? 1 : k * 0.5);
     const gr = atom.grow[i], out = atom.core[i] + (1 - atom.core[i]) * smooth(0, 1, gr);
     // Each neuron also drifts a little on its own, more while it is still in the core.
     const amp = (0.08 + 0.14 * (1 - gr)) * still;
@@ -751,7 +755,8 @@ function updateAtom(dt) {
     tmpC.copy(anc).add(tmpA).multiplyScalar(0.65);
     tmpC.y += 1.2;
     teacherColor.set(TEACHER_COLORS[ti % 8]).lerp(WHITE, 0.35);
-    const fade = !live ? 0 : Math.min(1, sp.u[s] * 8) * (sp.u[s] > 0.88 ? (1 - sp.u[s]) / 0.12 : 1);
+    // Fades out with the wake easing, so no pulse is left hanging in mid-air when drawing stops.
+    const fade = !live ? 0 : Math.min(1, w * 3) * Math.min(1, sp.u[s] * 8) * (sp.u[s] > 0.88 ? (1 - sp.u[s]) / 0.12 : 1);
     for (let j = 0; j < TRAIL; j++) {
       const o = s * TRAIL + j, u = Math.max(0, Math.min(1, sp.u[s] - j * 0.045));
       const w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
@@ -989,6 +994,7 @@ function renderHud(d) {
   $("phase").className = "pill " + (s.live ? "live" : s.phase);
   $("sStep").textContent = p.phase === "training" || p.step ? `${(p.step || 0).toLocaleString()} / ${(p.steps || 0).toLocaleString()}` : p.phase === "rendering" ? `amps ${p.rendered || 0}/${p.teachers || "?"}` : "—";
   const best = d.report ? d.report.best_mean_val_esr : p.best;
+  if (typeof best === "number" && best > 0) runBest = Math.min(runBest, best);
   $("sBest").textContent = fmtEsr(best);
   const [bq, bt] = quality(best);
   $("sBestQ").className = "q " + bq; $("sBestQ").textContent = bt;

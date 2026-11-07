@@ -37,7 +37,7 @@ function friendly(e) {
   if (/pwned|leaked|breach|compromised/i.test(m)) return "That password has shown up in a data breach. Pick a different one.";
   if (/password.*(short|least)/i.test(m)) return "Pick a longer password: at least 8 characters.";
   if (/weak/i.test(m)) return "That password is too easy to guess. Pick a longer or less common one.";
-  if (/audience|nonce|id_token|provider is not enabled/i.test(m)) return "Google sign-in isn't working right now. Use email, or try again later.";
+  if (/audience|nonce|id_token/i.test(m)) return "Google sign-in isn't working right now. Use email, or try again later.";
   if (/token has expired|invalid.*otp|otp.*invalid/i.test(m)) return "That code didn't work. Check it, or ask for a new one.";
   return m;
 }
@@ -67,8 +67,9 @@ config().then((c) => {
     };
     box.hidden = false;
     $("#google").hidden = true;
+    // false: not usable here (local dev login), so quietly no Google; a throw: Google's script didn't load.
     googleButton(box, () => { remember(); location.href = "/app.html"; }, (e) => say(friendly(e), "err"))
-      .then((ok) => { if (!ok) fallback(); }).catch(fallback);
+      .then((ok) => { if (!ok) { box.hidden = true; $("#orEmail").hidden = !on.has("apple"); } }).catch(fallback);
   }
   $("#apple").hidden = !on.has("apple");
   $("#orEmail").hidden = !on.size;
