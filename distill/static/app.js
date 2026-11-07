@@ -309,7 +309,7 @@ async function refreshRuns() {
       }, el("span", { class: "rn" }, r.name),
          el("span", { class: "rm2" }, el("span", { class: "amps", title: r.teachers.join(", ") }, amps),
            el("span", { class: "pill " + cls }, text)),
-         el("span", { class: "rbest" }, r.best != null ? `best ${fmtEsr(r.best)}` : r.phase === "queued" ? `#${r.queue_position || 1} in line` : r.live ? "starting…" : "no score"));
+         el("span", { class: "rbest" }, r.best != null ? `best ${fmtEsr(r.best)}` : r.phase === "queued" ? (r.waiting_on ? "after your other run" : `#${r.queue_position || 1} in line`) : r.live ? "starting…" : "no score"));
       list.append(btn);
       if (focused === r.name) btn.focus({ preventScroll: true });
     }
@@ -376,6 +376,9 @@ function renderDetail(d, keepBlender) {
       right = p.eta != null ? `about ${fmtMin(p.eta)} left` : "";
     } else if (p.phase === "exporting") {
       frac = 1; left = "Writing previews and .nam files…";
+    } else if (s.phase === "queued" && s.waiting_on) {
+      left = `Waiting for your run "${s.waiting_on}" to finish. This one starts right after.`;
+      right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;
     } else if (s.phase === "queued") {
       left = `Waiting for a GPU: number ${s.queue_position || 1} in line` + (s.wait_s ? `, about ${fmtMin(s.wait_s)}` : "");
       right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;

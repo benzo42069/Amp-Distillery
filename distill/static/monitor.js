@@ -1039,8 +1039,8 @@ function renderHud(d) {
   const s = d.summary, p = d.progress || {};
   document.title = `${s.name}: Distill Monitor`;
   $("title").replaceChildren(s.name, Object.assign(document.createElement("small"), { textContent: d.recipe ? `${d.recipe.mode} · ${d.recipe.student}` : "" }));
-  const phase = s.live ? p.phase || "starting" : s.phase;
-  $("phase").textContent = { rendering: "Rendering amps", training: "Training", exporting: "Exporting", done: "Finished", stopped: "Stopped", failed: "Failed" }[phase] || phase;
+  const phase = s.phase === "queued" ? "queued" : s.live ? p.phase || "starting" : s.phase;
+  $("phase").textContent = { queued: "Queued", starting: "Starting", rendering: "Rendering amps", training: "Training", exporting: "Exporting", done: "Finished", stopped: "Stopped", failed: "Failed" }[phase] || phase;
   $("phase").className = "pill " + (s.live ? "live" : s.phase);
   $("sStep").textContent = p.phase === "training" || p.step ? `${(p.step || 0).toLocaleString()} / ${(p.steps || 0).toLocaleString()}` : p.phase === "rendering" ? `amps ${p.rendered || 0}/${p.teachers || "?"}` : "—";
   const best = d.report ? d.report.best_mean_val_esr : p.best;
@@ -1053,6 +1053,9 @@ function renderHud(d) {
   $("stopBtn").hidden = !(s.live && p.phase === "training");
   if (!haveTarget) {
     $("center").textContent = p.phase === "rendering" ? `Running the amps through the training signal (${p.rendered || 0} of ${p.teachers || "?"})…` :
+      s.phase === "queued" && s.waiting_on ? `Waiting for your run "${s.waiting_on}" to finish. This one starts right after.` :
+      s.phase === "queued" ? `Waiting for a GPU: number ${s.queue_position || 1} in line…` :
+      s.live && !p.phase ? "Starting on a GPU. The first snapshot appears once training begins…" :
       s.live ? "Waiting for the first snapshot…" : "This run has no snapshots (it was trained before the monitor existed).";
   }
 }
