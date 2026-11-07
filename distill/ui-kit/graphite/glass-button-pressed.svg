@@ -3,12 +3,12 @@
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
  width="80" height="40" viewBox="0 0 80 40" version="1.1" inkscape:version="1.2.2" sodipodi:docname="glass-button-pressed.svg">
 <title>Secondary button, pressed (9-slice: 12)</title>
-<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<sodipodi:namedview id="namedview" pagecolor="#0f1214" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs>
-<linearGradient id="qbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.01"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0.01"/></linearGradient>
-<linearGradient id="qedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.25"/><stop offset=".3" stop-color="#e6f9ff" stop-opacity=".09"/>
- <stop offset=".75" stop-color="#e6f9ff" stop-opacity=".05"/><stop offset="1" stop-color="#6fe3ff" stop-opacity="0.2"/></linearGradient>
-<linearGradient id="qlip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f9ff" stop-opacity="0.02"/><stop offset="1" stop-color="#e6f9ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="qbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9eef0" stop-opacity="0.01"/><stop offset="1" stop-color="#e9eef0" stop-opacity="0.01"/></linearGradient>
+<linearGradient id="qedge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9eef0" stop-opacity="0.25"/><stop offset=".3" stop-color="#e9eef0" stop-opacity=".09"/>
+ <stop offset=".75" stop-color="#e9eef0" stop-opacity=".05"/><stop offset="1" stop-color="#a4ddf2" stop-opacity="0.2"/></linearGradient>
+<linearGradient id="qlip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9eef0" stop-opacity="0.02"/><stop offset="1" stop-color="#e9eef0" stop-opacity="0"/></linearGradient>
 <linearGradient id="qhair" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".05"/><stop offset=".22" stop-color="#ffffff" stop-opacity=".42"/>
  <stop offset=".6" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Button pressed">

@@ -35,11 +35,11 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // the monitor shares the GPU with training
 renderer.setClearColor(0x000000, 0);
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x0a1016, 18, 44);
+scene.fog = new THREE.Fog(0x0b0e10, 18, 44);
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 
 const FLOOR = -3.2;
-const grid = new THREE.GridHelper(40, 40, 0x1f3a48, 0x111c24);
+const grid = new THREE.GridHelper(40, 40, 0x2a3a43, 0x141b1f);
 grid.position.set(0, FLOOR, -12);
 scene.add(grid);
 
@@ -105,7 +105,7 @@ function buildTarget(t) {
   scale = AMP / peak;
   targetGroup = new THREE.Group();
   // Bright target ribbon with a soft additive halo, slightly in front of the newest snapshot.
-  targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.035, 0.14), ribbonMat(0xbff3ff, 0.12, true)));
+  targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.035, 0.14), ribbonMat(0xd4eef7, 0.12, true)));
   const bold = canvas.clientWidth < canvas.clientHeight ? 1.4 : 1; // phones: the target must beat the green
   targetGroup.add(new THREE.Mesh(ribbonGeometry(t.target, 0.04, 0.03 * bold), ribbonMat(0xffffff)));
   // Soft filled area under the target.
@@ -276,7 +276,7 @@ function showFrontEsr(e) {
  * teachers sit on an arc above the waterfall; a stream of particles runs from each one
  * into the target, as strong as that teacher's share is close to its goal weight. */
 
-const TEACHER_COLORS = ["#6fe3ff", "#ffb547", "#59d9a0", "#b79cff", "#e48cff", "#4f9dff", "#f2ea7a", "#93a3ad"]; // same as --t1..--t8; no reds
+const TEACHER_COLORS = ["#a4ddf2", "#ffb547", "#59d9a0", "#b79cff", "#e48cff", "#4f9dff", "#f2ea7a", "#93a3ad"]; // same as --t1..--t8; no reds
 const teachers = []; // {label, goal, aim, cur, pos, curve, line, dots, chip}
 let unexplained = null, shareTrail = [], flowPhase = 0;
 const ARC = { x: 0, y: -0.7, z: -5.5, rx: 10, ry: 4.7 }, MINI_W = 2.5, DOTS = 34;

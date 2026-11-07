@@ -1,28 +1,29 @@
-/* The Amp Distillery · Graphite Ice (dark glass, edge-lit)
+/* The Amp Distillery · Graphite Ice (dark glass, edge-lit), in Descent's Glacier white & slate
  *
- * The look comes from the Inkscape-drawn assets in static/assets/ (sources in ui-kit/graphite/) and the bundled Geist fonts:
+ * Colours are the Descent plugin's palette (abyss-plugin editor.rs: accent 164,221,242; ink 233,238,240;
+ * secondary 170,176,180; face 17,19,20; background 8,10,11; deep 52,74,86). The look comes from the Inkscape-drawn assets in static/assets/ (sources in ui-kit/graphite/) and the bundled Geist fonts:
  * glass frames are 9-slice SVGs applied with border-image, icons are SVG masks, and the
  * backdrop is a single SVG. CSS here does layout, colour tokens and data-driven fills only.
  */
 :root {
-  --bg: #06090c;
-  --surface: #0f151b;
-  --text: #eef5f8;
-  --muted: #93a3ad;
-  --faint: #7a8a94; /* 4.6:1 on the field wells */
-  --line: rgba(230, 249, 255, .08);
+  --bg: #080a0b;
+  --surface: #111314;
+  --text: #e9eef0;
+  --muted: #aab0b4;
+  --faint: #848d93; /* 5.8:1 on the field wells, 4.6:1 on a selected chip */
+  --line: rgba(233, 238, 240, .08);
   --well: rgba(0, 0, 0, .5);
-  --accent: #6fe3ff;
-  --accent-ink: #03141a;
-  --accent-soft: rgba(111, 227, 255, .12);
-  --accent-line: rgba(111, 227, 255, .35);
+  --accent: #a4ddf2;
+  --accent-ink: #0b1519;
+  --accent-soft: rgba(164, 221, 242, .12);
+  --accent-line: rgba(164, 221, 242, .35);
   --amber: #ffb547;
   --good: #59d9a0;
   --warn: #ffb547;
   --bad: #ff6b6b;
-  --chart: #6fe3ff;
-  --grid: rgba(230, 249, 255, .07);
-  --t1: #6fe3ff; --t2: #ffb547; --t3: #59d9a0; --t4: #b79cff; --t5: #e48cff; --t6: #4f9dff; --t7: #f2ea7a; --t8: #93a3ad;
+  --chart: #a4ddf2;
+  --grid: rgba(233, 238, 240, .07);
+  --t1: #a4ddf2; --t2: #ffb547; --t3: #59d9a0; --t4: #b79cff; --t5: #e48cff; --t6: #4f9dff; --t7: #f2ea7a; --t8: #93a3ad;
   /* No reds among the blend colours: in the monitor, red means a neuron that is hurting. */
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: dark;
@@ -44,7 +45,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select { font: inherit; color: inherit; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; margin: 0; color: var(--muted); font-weight: 600; }
+h2 { font: 600 13px/1.2 "Cinzel", "Trajan Pro", Georgia, serif; text-transform: uppercase; letter-spacing: .2em; margin: 0; color: var(--muted); }
 h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -76,16 +77,16 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
 .i-log { --i: url(assets/icons/log.svg); } .i-wave { --i: url(assets/icons/wave.svg); }
 .i-blend { --i: url(assets/icons/blend.svg); } .i-cancel { --i: url(assets/icons/cancel.svg); }
 
-/* ---------- brand: Cinzel in chrome and ice, as on the Abyssal Audio logo ---------- */
+/* ---------- brand: Cinzel in glacier white, as on the Descent nameplate ---------- */
 .brandbar { max-width: 1560px; margin: 0 auto; padding: 22px 28px 0; display: flex; align-items: center; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand img { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); }
 .wordmark {
   font: 600 21px/1 "Cinzel", "Trajan Pro", Georgia, serif; letter-spacing: .06em; text-transform: uppercase;
-  background: linear-gradient(180deg, #f6fcff 0%, #bfeaf8 16%, #e9f0f3 34%, #b4c0c7 55%, #7c8a93 78%, #56636c 100%);
+  background: linear-gradient(180deg, #ecfaff 0%, #e9eef0 30%, #cfe4ec 52%, #aab0b4 76%, #7d878d 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: .6px rgba(18, 26, 32, .85);
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .9)) drop-shadow(0 3px 6px rgba(0, 0, 0, .55));
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .9)) drop-shadow(0 0 8px rgba(164, 221, 242, .22));
 }
 
 /* ---------- layout ---------- */
@@ -100,7 +101,7 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
 .panel-head h2 .i { width: 16px; height: 16px; color: var(--accent); }
 .count, .hint { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 18px 4px; }
-#blendEmpty { padding: 16px 18px; margin-bottom: 16px; border-radius: 12px; border: 1px dashed rgba(230, 249, 255, .16); color: var(--muted); }
+#blendEmpty { padding: 16px 18px; margin-bottom: 16px; border-radius: 12px; border: 1px dashed rgba(233, 238, 240, .16); color: var(--muted); }
 #blendEmpty b { color: var(--text); font-weight: 600; }
 
 /* ---------- fields: drawn wells ---------- */
@@ -180,7 +181,7 @@ button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
 .library { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
 .lib-controls { display: grid; grid-template-columns: 1fr 112px; gap: 10px; margin-bottom: 12px; }
 .lib-list { overflow-y: auto; margin: 0 -10px; padding: 0 10px; flex: 1;
-  -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); scrollbar-width: thin; scrollbar-color: rgba(230,249,255,.14) transparent; }
+  -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); scrollbar-width: thin; scrollbar-color: rgba(233,238,240,.14) transparent; }
 .pack { border-top: 1px solid var(--line); }
 .pack:first-child { border-top: 0; }
 .pack > button {
@@ -197,7 +198,7 @@ button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; color: var(--muted);
   background: none; border: 1px solid transparent; border-radius: 9px; padding: 7px 10px; cursor: pointer; font-size: 13.5px;
 }
-.model:hover { background: rgba(230, 249, 255, .045); color: var(--text); }
+.model:hover { background: rgba(233, 238, 240, .045); color: var(--text); }
 .model .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model .tag { font-size: 10px; color: var(--faint); flex: none; font-family: var(--mono); letter-spacing: .02em; }
 .model .i { width: 16px; height: 16px; }
@@ -255,10 +256,10 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 .pill {
   font-size: 11.5px; font-weight: 600; padding: 2px 8px 2px 7px; border-radius: 6px; white-space: nowrap;
   display: inline-flex; align-items: center; gap: 6px;
-  color: var(--muted); background: rgba(230,249,255,.06); box-shadow: inset 0 0 0 1px rgba(230,249,255,.12);
+  color: var(--muted); background: rgba(233,238,240,.06); box-shadow: inset 0 0 0 1px rgba(233,238,240,.12);
 }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 1.5px; background: currentColor; }
-.pill.live { color: var(--accent); background: rgba(111,227,255,.12); box-shadow: inset 0 0 0 1px rgba(111,227,255,.4); }
+.pill.live { color: var(--accent); background: rgba(164,221,242,.12); box-shadow: inset 0 0 0 1px rgba(164,221,242,.4); }
 .pill.done { color: var(--good); background: rgba(89,217,160,.12); box-shadow: inset 0 0 0 1px rgba(89,217,160,.4); }
 .pill.failed { color: var(--bad); background: rgba(255,107,107,.12); box-shadow: inset 0 0 0 1px rgba(255,107,107,.4); }
 
@@ -268,7 +269,7 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 .rd-head .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .progress { display: grid; gap: 8px; }
 .bar { height: 6px; background: var(--well); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); }
-.bar > div { height: 100%; border-style: solid; border-width: 0; border-image: url(assets/progress-fill.svg) 3 fill / 3px stretch; transition: width .4s; filter: drop-shadow(0 0 5px rgba(111,227,255,.55)); }
+.bar > div { height: 100%; border-style: solid; border-width: 0; border-image: url(assets/progress-fill.svg) 3 fill / 3px stretch; transition: width .4s; filter: drop-shadow(0 0 5px rgba(164,221,242,.55)); }
 .progress .line { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .stat { border-radius: 10px; padding: 12px 16px; }
@@ -306,7 +307,7 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 .player { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; border-radius: 12px; padding: 10px 14px 10px 10px; min-width: 0; }
 .player .pb {
   width: 44px; height: 44px; border-radius: 10px; border: 0; cursor: pointer; display: grid; place-items: center;
-  background: rgba(230,249,255,.1); color: var(--text); box-shadow: inset 0 0 0 1px rgba(230,249,255,.2);
+  background: rgba(233,238,240,.1); color: var(--text); box-shadow: inset 0 0 0 1px rgba(233,238,240,.2);
 }
 .player .pb:hover { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .player.b .pb:hover { filter: brightness(1.08); }
@@ -339,7 +340,7 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 details > summary.explain { list-style: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 details > summary.explain::-webkit-details-marker { display: none; }
 pre.log {
-  border-radius: 10px; padding: 14px; font: 11.5px/1.55 var(--mono); color: #c3d0d8; max-height: 240px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0;
+  border-radius: 10px; padding: 14px; font: 11.5px/1.55 var(--mono); color: #c4cbcf; max-height: 240px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0;
   background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
 }
 

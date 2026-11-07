@@ -3,7 +3,7 @@
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
  width="22" height="30" viewBox="0 0 22 30" version="1.1" inkscape:version="1.2.2" sodipodi:docname="slider-thumb.svg">
 <title>Slider thumb</title>
-<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<sodipodi:namedview id="namedview" pagecolor="#0f1214" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs><filter id="tshadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter><linearGradient id="tf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e4ea"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Slider thumb">
 <rect id="tshadow" inkscape:label="shadow" x="4" y="5" width="14" height="22" rx="4" fill="#000" fill-opacity=".55" filter="url(#tshadow)"/>

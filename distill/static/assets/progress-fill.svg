@@ -19,11 +19,11 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#8ce9ff"
+         stop-color="#ecfaff"
          id="stop5" />
       <stop
          offset="1"
-         stop-color="#6fe3ff"
+         stop-color="#a4ddf2"
          id="stop7" />
     </linearGradient>
   </defs>

@@ -3,8 +3,8 @@
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
  width="40" height="6" viewBox="0 0 40 6" version="1.1" inkscape:version="1.2.2" sodipodi:docname="progress-fill.svg">
 <title>Progress fill (9-slice: 3)</title>
-<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
-<defs><linearGradient id="ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ce9ff"/><stop offset="1" stop-color="#6fe3ff"/></linearGradient></defs>
+<sodipodi:namedview id="namedview" pagecolor="#0f1214" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<defs><linearGradient id="ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ecfaff"/><stop offset="1" stop-color="#a4ddf2"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Progress fill">
 <rect id="pfill" inkscape:label="fill" width="40" height="6" rx="3" fill="url(#ff)"/>
 </g>

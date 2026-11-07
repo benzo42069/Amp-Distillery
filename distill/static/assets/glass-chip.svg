@@ -19,12 +19,12 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.05"
          id="stop5" />
       <stop
          offset="1"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.02"
          id="stop7" />
     </linearGradient>
@@ -36,22 +36,22 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.5"
          id="stop10" />
       <stop
          offset=".3"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity=".09"
          id="stop12" />
       <stop
          offset=".75"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity=".05"
          id="stop14" />
       <stop
          offset="1"
-         stop-color="#6fe3ff"
+         stop-color="#a4ddf2"
          stop-opacity="0.3"
          id="stop16" />
     </linearGradient>
@@ -63,12 +63,12 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.08"
          id="stop19" />
       <stop
          offset="1"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0"
          id="stop21" />
     </linearGradient>
