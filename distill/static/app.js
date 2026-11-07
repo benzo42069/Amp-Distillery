@@ -369,7 +369,7 @@ function renderDetail(d, keepBlender) {
     let frac = 0, left = "", right = "";
     if (p.phase === "rendering") {
       frac = p.teachers ? p.rendered / p.teachers : 0;
-      left = `Rendering the amps through the sweep: ${p.rendered || 0} of ${p.teachers || "?"}`;
+      left = `Rendering the amps through the training signal: ${p.rendered || 0} of ${p.teachers || "?"}`;
     } else if (p.phase === "training") {
       frac = p.step / p.steps;
       left = `Training: step ${(p.step || 0).toLocaleString()} of ${(p.steps || 0).toLocaleString()} on ${deviceName(p.device)}`;

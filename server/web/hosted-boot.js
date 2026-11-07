@@ -92,8 +92,10 @@
       ...dis.map((d) => h("option", { value: d.id }, `${d.upload_name}${d.duration_s ? ` · ${Math.round(d.duration_s)} s` : ""}`)));
     sel.value = dis.some((d) => d.id === keep) ? keep : "";
   }
+  // Opens the same file picker as the upload zone, from next to a DI picker.
+  const diButton = () => h("button", { type: "button", class: "ghost", onclick: () => $("#uploadPicker")?.click() }, "Upload a DI");
   function diPickers() {
-    for (const [id, empty] of [["input", "Bundled TONE3000 sweep (recommended)"], ["valInput", "None"]]) {
+    for (const [id, empty] of [["input", "Training Signal (recommended)"], ["valInput", "None"]]) {
       const old = document.getElementById(id);
       if (!old || old.tagName === "SELECT") continue;
       const sel = h("select", { id });
@@ -101,14 +103,14 @@
       fillDiSelect(sel, empty);
     }
     const help = document.querySelector("#valInput")?.closest(".field")?.querySelector(".explain");
-    if (help) help.textContent = "A 48 kHz mono WAV of your playing, uploaded above. The model never trains on it; scores and previews use it.";
+    if (help) help.replaceChildren("A WAV of your playing (44.1 to 192 kHz, mono or stereo). The model never trains on it; scores and previews use it. ", diButton());
     const sig = document.querySelector("#input")?.closest(".field")?.querySelector(".explain");
-    if (sig) sig.textContent = "Upload your own 48 kHz mono reamp signal to use it instead.";
+    if (sig) sig.replaceChildren("Or use your own reamp signal (WAV, 44.1 to 192 kHz). ", diButton());
   }
   async function refreshUploads() {
     const u = await getJSON("/api/uploads");
     dis = u.dis;
-    for (const [id, empty] of [["input", "Bundled TONE3000 sweep (recommended)"], ["valInput", "None"]]) {
+    for (const [id, empty] of [["input", "Training Signal (recommended)"], ["valInput", "None"]]) {
       const sel = document.getElementById(id);
       if (sel && sel.tagName === "SELECT") fillDiSelect(sel, empty);
     }
@@ -167,7 +169,7 @@
   function uploadZone() {
     const lib = $("section.library");
     if (!lib) return;
-    const picker = h("input", { type: "file", accept: ".nam,.wav", multiple: true, hidden: true,
+    const picker = h("input", { id: "uploadPicker", type: "file", accept: ".nam,.wav", multiple: true, hidden: true,
       onchange: (e) => { uploadFiles(e.target.files); e.target.value = ""; } });
     const zone = h("div", { class: "upload-zone", tabindex: "0", role: "button",
       "aria-label": "Upload .nam captures or DI .wav files",
@@ -176,7 +178,7 @@
       ondragleave: () => zone.classList.remove("over"),
       ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); uploadFiles(e.dataTransfer.files); } },
       h("span", { class: "i i-add", "aria-hidden": "true" }),
-      h("span", {}, h("b", {}, "Upload captures"), h("br"), ".nam files you own, or a 48 kHz mono DI .wav"));
+      h("span", {}, h("b", {}, "Upload captures or DIs"), h("br"), ".nam files you own, or DI .wav files (44.1 to 192 kHz)"));
     const manage = h("details", { class: "upload-manage" }, h("summary", {}, h("span", { id: "uploadUsed" }, ""), " · manage"),
       h("div", { id: "uploadList", class: "upload-list" }));
     lib.querySelector(".lib-controls").before(h("div", { class: "uploads" }, zone, picker,

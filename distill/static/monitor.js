@@ -1052,7 +1052,7 @@ function renderHud(d) {
   $("bar").style.width = `${Math.round((s.phase === "done" && !s.live ? 1 : frac) * 100)}%`;
   $("stopBtn").hidden = !(s.live && p.phase === "training");
   if (!haveTarget) {
-    $("center").textContent = p.phase === "rendering" ? `Running the amps through the sweep (${p.rendered || 0} of ${p.teachers || "?"})…` :
+    $("center").textContent = p.phase === "rendering" ? `Running the amps through the training signal (${p.rendered || 0} of ${p.teachers || "?"})…` :
       s.live ? "Waiting for the first snapshot…" : "This run has no snapshots (it was trained before the monitor existed).";
   }
 }
