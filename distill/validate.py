@@ -35,7 +35,9 @@ MAX_DI_SECONDS = 4 * 60
 MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000  # resampled to 48 kHz when used (audio.load_di)
 MAX_CAB_BYTES = 4 * 1024 * 1024  # a cab impulse response: a short WAV, played in the browser
 MAX_CAB_SECONDS = 3
-# Speaker cabs everyone can play previews through (distill/static/cabs), as (file, name).
+# Speaker cabs every signed-in user can play previews through, as (file, name). They live in
+# distill/cabs, outside the public static files: they are served only to play, never to download.
+STOCK_CAB_DIR = Path(__file__).resolve().parent / "cabs"
 STOCK_CABS = (("mesa-v30-4x12.wav", "Mesa 4x12 V30"), ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))
 
 

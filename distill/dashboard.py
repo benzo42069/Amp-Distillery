@@ -271,8 +271,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/signals":
                 return self._json(signals())
             if path == "/api/cabs":
-                return self._json(dict(stock=[dict(name=n, url=f"/static/cabs/{f}") for f, n in V.STOCK_CABS],
+                return self._json(dict(stock=[dict(name=n, url=f"/api/cabs/stock/{f}") for f, n in V.STOCK_CABS],
                                        uploads=[]))
+            if path.startswith("/api/cabs/stock/"):
+                name = path[len("/api/cabs/stock/"):]
+                if name not in {f for f, _ in V.STOCK_CABS}:
+                    return self._error("not found", 404)
+                return self._send(200, (V.STOCK_CAB_DIR / name).read_bytes(), "audio/wav")
             if path == "/api/runs":
                 return self._json(dict(runs=list_runs(), running=STATE.running()))
             if path == "/monitor":

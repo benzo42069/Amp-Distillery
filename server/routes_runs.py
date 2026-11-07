@@ -128,9 +128,17 @@ def register(app, s, current_user) -> None:
     @app.get("/api/cabs")
     def cabs(user: User = Depends(current_user)):
         """The cabs the Listen section offers: the stock ones, then the user's own."""
-        return dict(stock=[dict(name=n, url=f"/static/cabs/{f}") for f, n in V.STOCK_CABS],
+        return dict(stock=[dict(name=n, url=f"/api/cabs/stock/{f}") for f, n in V.STOCK_CABS],
                     uploads=[dict(id=r["id"], name=r["file"], url=f"/api/cabs/{r['id']}")
                              for r in library_rows(user.id, "cab")])
+
+    @app.get("/api/cabs/stock/{name}")
+    def stock_cab(name: str, user: User = Depends(current_user)):
+        """A stock cab, to signed-in users only, for playing (no download name, not cached publicly)."""
+        if name not in {f for f, _ in V.STOCK_CABS}:
+            raise R.NotFound(name)
+        return Response((V.STOCK_CAB_DIR / name).read_bytes(), media_type="audio/wav",
+                        headers={"Cache-Control": "private, max-age=3600", "Content-Disposition": "inline"})
 
     @app.get("/api/cabs/{upload_id}")
     def cab_file(upload_id: str, user: User = Depends(current_user)):

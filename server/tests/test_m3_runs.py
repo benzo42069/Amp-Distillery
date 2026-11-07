@@ -164,7 +164,11 @@ def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path):
     _, h = user
     stock = client.get("/api/cabs", headers=h).json()["stock"]
     assert [c["name"] for c in stock] == ["Mesa 4x12 V30", "Ampeg SVT 8x10 (bass)"]
-    assert all(client.get(c["url"]).status_code == 200 for c in stock)  # the stock files are served
+    # The stock cabs play for signed-in users only; they aren't public files.
+    assert all(client.get(c["url"], headers=h).status_code == 200 for c in stock)
+    assert all(client.get(c["url"]).status_code == 401 for c in stock)
+    assert client.get("/static/cabs/mesa-v30-4x12.wav").status_code == 404
+    assert client.get("/api/cabs/stock/..%2Fvalidate.py", headers=h).status_code == 404
     irp = tmp_path / "ir.wav"
     write_wav(irp, (np.exp(-np.arange(24000) / 2000) * np.cos(np.arange(24000) * 0.3)).astype(np.float32))
     ir = irp.read_bytes()
