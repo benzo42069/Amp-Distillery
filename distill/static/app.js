@@ -397,8 +397,11 @@ async function refreshDetail() {
   const key = JSON.stringify([d.summary.phase, d.summary.live, d.summary.queue_position, d.summary.stop_requested, d.summary.gpu_busy, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
   if (key === lastDetailKey && S.detail && S.detail.summary.name === d.summary.name) return;
   // Redrawing replaces the players, which stops whatever is playing. While a preview plays and
-  // the run's files are the same, the redraw waits: the next refresh after it stops does it.
+  // only progress moved (same files, phase and stop state), the redraw waits: the next refresh
+  // after it stops does it. A stop request or a finished run still redraws at once.
+  const same = (k) => JSON.stringify(S.detail.summary[k]) === JSON.stringify(d.summary[k]);
   if ([...players].some((a) => !a.paused) && S.detail && S.detail.summary.name === d.summary.name
+      && ["phase", "live", "stop_requested"].every(same)
       && JSON.stringify(S.detail.files) === JSON.stringify(d.files)) return;
   lastDetailKey = key;
   S.detailAt = Date.now();
@@ -948,6 +951,7 @@ async function boot() {
     } else if (HOSTED && S.selected && S.detail && Date.now() - (S.detailAt || 0) > LINK_REFRESH_MS
                && ![...players].some((a) => !a.paused)) {
       lastDetailKey = null; // same run, fresh links: redraw even though nothing else changed
+      S.detailAt = Date.now(); // if the fetch fails, try again next period, not every tick
       await refreshDetail();
     }
   }, 2500);
