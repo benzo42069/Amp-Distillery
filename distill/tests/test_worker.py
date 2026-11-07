@@ -161,7 +161,14 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     from distill.audio import read_wav
     clip, _ = read_wav(out / "full" / listen[0]["tones"][0]["teacher"])
     check(len(clip) == 3 * 48000 and np.abs(clip).max() > 0.01, "the scoring DI's clip (reused render) is all 3 s, not silent")
-    files = [f for c in listen for f in [c["input"]] + [c["tones"][0]["teacher"], c["tones"][0]["student"]]]
+    if len(teachers) > 1:
+        labels = [x["label"] for x in listen[0].get("sources") or []]
+        check(all([x["label"] for x in c.get("sources") or []] == [p.stem[:32] for p in teachers] for c in listen),
+              f"every clip lists each amp alone as an A choice: {labels}")
+        amp, _ = read_wav(out / "full" / listen[0]["sources"][0]["file"])
+        check(len(amp) == len(clip) and np.abs(amp).max() > 0.01, "the scoring DI's amp preview is all 3 s, not silent")
+    files = [f for c in listen for f in [c["input"]] + [c["tones"][0]["teacher"], c["tones"][0]["student"]]
+             + [x["file"] for x in c.get("sources") or []]]
     check(all(f in run["uploaded"] for f in files), f"all {len(files)} listening previews uploaded")
     check(not any(f.startswith("preview-blend") or f == "preview-input.wav" for f in run["uploaded"]),
           "no previews on the capture sweep")

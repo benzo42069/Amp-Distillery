@@ -685,13 +685,19 @@ def test_listening_preview_names_fit_the_output_rules():
 def test_listen_menu_reaches_the_page_cleaned():
     from server.runs import _clean_listen
     good = dict(name="Guitar 1", own=False, input="preview-c1-input.wav",
-                tones=[dict(label="blend", teacher="preview-c1-t1-teacher.wav", student="preview-c1-t1-student.wav")])
+                tones=[dict(label="blend", teacher="preview-c1-t1-teacher.wav", student="preview-c1-t1-student.wav")],
+                sources=[dict(label="5150", file="preview-c1-s1.wav"), dict(label="ENGL", file="preview-c1-s2.wav")])
     bad = [dict(name="x", input="../../etc/passwd", tones=[]), dict(name="y", input="report.json", tones=[]), "junk",
            dict(name="z" * 500, own=1, input="preview-c2-input.wav",
-                tones=[dict(label="a", teacher="preview-c2-t1-teacher.wav", student="student.pt")])]
+                tones=[dict(label="a", teacher="preview-c2-t1-teacher.wav", student="student.pt")],
+                sources=[dict(label="a", file="../x.wav"), dict(label="b", file="student.pt"), "junk"])]
     out = _clean_listen([good, *bad])
     assert out[0] == good
     assert len(out) == 2 and out[1]["name"] == "z" * 60 and out[1]["own"] is True and out[1]["tones"] == []
+    assert out[1]["sources"] == []  # only preview WAVs are ever offered as an A choice
+    old = dict(good)
+    del old["sources"]  # runs from before the amps were listed
+    assert _clean_listen([old])[0]["sources"] == []
     assert _clean_listen(None) == [] and _clean_listen([good] * 40) == [good] * 16
 
 

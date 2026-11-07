@@ -606,7 +606,11 @@ def _clean_listen(listen) -> list[dict]:
             continue
         tones = [dict(label=str(t.get("label"))[:100], teacher=t["teacher"], student=t["student"])
                  for t in c["tones"][:16] if isinstance(t, dict) and name(t.get("teacher")) and name(t.get("student"))]
-        out.append(dict(name=str(c.get("name") or "Clip")[:60], own=bool(c.get("own")), input=c["input"], tones=tones))
+        sources = [dict(label=str(t.get("label"))[:100], file=t["file"])
+                   for t in (c.get("sources") if isinstance(c.get("sources"), list) else [])[:16]
+                   if isinstance(t, dict) and name(t.get("file"))]
+        out.append(dict(name=str(c.get("name") or "Clip")[:60], own=bool(c.get("own")), input=c["input"], tones=tones,
+                        sources=sources))
         if len(out) >= 16:
             break
     return out

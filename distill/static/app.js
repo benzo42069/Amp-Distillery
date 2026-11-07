@@ -555,24 +555,36 @@ function listenSection(clips, wavs, url, morph) {
   sel.value = String(at >= 0 ? at : 0);
   const rows = el("div", { class: "listen" });
   const cab = cabPicker();
+  // Mix runs: A can be the blend the model learned, or any one of the amps that went into it.
+  const aSel = el("select", { id: "listenA" });
+  const aPick = el("span", { class: "a-pick", hidden: true }, el("label", { for: "listenA" }, "A"), el("span", { class: "select" }, aSel));
   const show = () => {
     const c = clips[Number(sel.value)] || clips[0];
     S.listenClip = c.name;
     stopPlayers();
+    const sources = morph ? [] : (c.sources || []).filter((x) => wavs.has(x.file));
+    aSel.replaceChildren(el("option", { value: "" }, "The blend (target)"),
+      ...sources.map((x) => el("option", { value: x.label }, `${x.label} alone`)));
+    aSel.value = sources.some((x) => x.label === S.listenA) ? S.listenA : "";
+    aPick.hidden = !sources.length;
+    const alone = sources.find((x) => x.label === aSel.value);
     rows.replaceChildren(
       el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`, false, true), el("span")),
       ...c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student)).map((t) =>
         el("div", { class: "ab" + (morph ? "" : " single") },
           morph ? el("span", { class: "lab" }, t.label) : null,
-          player(url(t.teacher), morph ? "A · Original" : "A · Target"),
+          alone ? player(url(alone.file), `A · ${alone.label}`)
+            : player(url(t.teacher), morph ? "A · Original" : "A · Target (the blend)"),
           player(url(t.student), "B · New model", true))));
     rows.querySelectorAll("input[type=range]").forEach(paintRange);
   };
   sel.addEventListener("change", show);
+  aSel.addEventListener("change", () => { S.listenA = aSel.value; show(); });
   show();
   return el("div", {},
-    el("h4", {}, "Listen · A is the target, B is your new model, same level"),
-    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel), cab),
+    el("h4", {}, morph ? "Listen · A is the original amp, B is your new model, same level"
+      : "Listen · A is the blend or one of its amps, B is your new model, same level"),
+    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel), aPick, cab),
     rows);
 }
 

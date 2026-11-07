@@ -291,7 +291,10 @@ input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.sv
 /* A/B players */
 .listen { display: grid; gap: 12px; }
 .listen-pick { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
-.listen-pick label, .cab-pick label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.a-pick { display: inline-flex; align-items: center; gap: 8px; }
+.a-pick[hidden] { display: none; }
+.a-pick .select { min-width: 180px; }
+.listen-pick label, .a-pick label, .cab-pick label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .listen-pick .select { flex: 0 1 320px; }
 .listen-pick { flex-wrap: wrap; }
 .cab-pick { display: flex; align-items: center; gap: 10px; flex: 1 1 320px; flex-wrap: wrap; }
