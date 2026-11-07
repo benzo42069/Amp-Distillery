@@ -77,3 +77,14 @@ def test_unversioned_and_stale_assets_are_revalidated(client):
         r = client.get(u)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", u
     assert 'from "/auth.js?v=' in client.get("/index.js?v=000000000000").text
+
+
+def test_version_covers_the_stamping_code(tmp_path, monkeypatch):
+    # Served scripts depend on assets.py (it rewrites their imports), so changing it must move every URL.
+    import server.assets as A
+    (tmp_path / "a.js").write_text("one")
+    v1 = version(tmp_path)
+    fake = tmp_path / "assets_copy.py"
+    fake.write_bytes(open(A.__file__, "rb").read() + b"\n# changed\n")
+    monkeypatch.setattr(A, "__file__", str(fake))
+    assert A.version(tmp_path) != v1

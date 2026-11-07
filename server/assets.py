@@ -24,8 +24,10 @@ VERSIONED_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 def version(*dirs: Path) -> str:
-    """A short hash of every .js and .css file under the given folders."""
-    h = hashlib.sha256()
+    """A short hash of every .js and .css file under the given folders, and of this module: a
+    change to how scripts are stamped changes what they serve, so it must change their URLs too
+    (Cloudflare keeps a versioned file at its edge for as long as that version exists)."""
+    h = hashlib.sha256(Path(__file__).read_bytes())
     for d in dirs:
         for p in sorted(d.rglob("*")):
             if p.suffix in (".js", ".css") and p.is_file():
