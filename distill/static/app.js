@@ -22,6 +22,8 @@ const MAX_MODELS = 8; // same cap as the server and train.py
 // The hosted site (server/routes_runs.py) serves this same page with hosted-boot.js. There,
 // runs queue on cloud GPUs and cost credits: 1 per step plus 1,000 per model.
 const HOSTED = !!window.DISTILL_HOSTED;
+// Hosted file links last an hour; a finished run left open gets new ones before then.
+const LINK_REFRESH_MS = 45 * 60 * 1000;
 const runCost = (steps, models) => Math.min(Math.max(steps, 100), 60000) + 1000 * models;
 
 async function api(path, body) {
@@ -394,7 +396,12 @@ async function refreshDetail() {
   try { d = await api(`/api/runs/${encodeURIComponent(S.selected)}`); } catch { return; }
   const key = JSON.stringify([d.summary.phase, d.summary.live, d.summary.queue_position, d.summary.stop_requested, d.summary.gpu_busy, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
   if (key === lastDetailKey && S.detail && S.detail.summary.name === d.summary.name) return;
+  // Redrawing replaces the players, which stops whatever is playing. While a preview plays and
+  // the run's files are the same, the redraw waits: the next refresh after it stops does it.
+  if ([...players].some((a) => !a.paused) && S.detail && S.detail.summary.name === d.summary.name
+      && JSON.stringify(S.detail.files) === JSON.stringify(d.files)) return;
   lastDetailKey = key;
+  S.detailAt = Date.now();
   const keepBlender = S.detail && S.detail.summary.name === d.summary.name ? captureBlender() : null;
   S.detail = d;
   renderDetail(d, keepBlender);
@@ -938,6 +945,10 @@ async function boot() {
       await refreshDetail();
       // A run just ended: its unused credits came back.
       if (HOSTED && wasLive && S.detail && !S.detail.summary.live && window.distillRefreshMe) window.distillRefreshMe();
+    } else if (HOSTED && S.selected && S.detail && Date.now() - (S.detailAt || 0) > LINK_REFRESH_MS
+               && ![...players].some((a) => !a.paused)) {
+      lastDetailKey = null; // same run, fresh links: redraw even though nothing else changed
+      await refreshDetail();
     }
   }, 2500);
 }
