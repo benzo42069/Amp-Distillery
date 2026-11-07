@@ -55,6 +55,11 @@ class Settings:
     # The Google OAuth web client id (public). Set, the Google button signs in with Google's own
     # script and hands the ID token to Supabase, so Google never shows Supabase's address.
     google_client_id: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_ID"))
+    # The training lengths customers may pick (steps). The page offers Normal and Long; the API
+    # refuses anything else, so a request sent around the page can't start a 2,000-step test run.
+    # Empty: any length from MIN_STEPS to MAX_STEPS (tests, local servers).
+    step_choices: tuple = field(default_factory=lambda: tuple(
+        int(v) for v in _env("STEP_CHOICES", "12000,30000").split(",") if v.strip()))
     # The RunPod endpoint's execution timeout in seconds; runs that couldn't finish inside it are
     # refused. 0 = not checked. Keep it equal to the endpoint's setting.
     runpod_timeout_s: int = field(default_factory=lambda: int(_env("RUNPOD_TIMEOUT_S", "0")))

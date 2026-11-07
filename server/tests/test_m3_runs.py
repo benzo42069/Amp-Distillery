@@ -4,6 +4,7 @@ The GPU is a Recorder: tests play the worker's side of the protocol by hand, so 
 transition (and every late or replayed call) is checked. test_m3_e2e.py runs the real worker.
 """
 import json
+from dataclasses import replace
 import struct
 
 import numpy as np
@@ -14,6 +15,7 @@ from distill.audio import write_wav
 from server import credits as C
 from server import routes_runs
 from server import runs as R
+from server.config import Settings
 
 
 # ---------- helpers ----------
@@ -156,6 +158,49 @@ def test_quota_and_delete(client, user, dburi, monkeypatch):
     assert upload(client, h, "c.nam", nam_bytes("C")).status_code == 200
     used = client.get("/api/uploads", headers=h).json()["used_bytes"]
     assert used == sql(dburi, "select sum(size) from uploads where user_id = %s", (uid,))[0][0]
+
+
+def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path):
+    _, h = user
+    stock = client.get("/api/cabs", headers=h).json()["stock"]
+    assert [c["name"] for c in stock] == ["Mesa 4x12 V30", "Ampeg SVT 8x10 (bass)"]
+    # The stock cabs play for signed-in users only; they aren't public files.
+    assert all(client.get(c["url"], headers=h).status_code == 200 for c in stock)
+    assert all(client.get(c["url"]).status_code == 401 for c in stock)
+    assert client.get("/static/cabs/mesa-v30-4x12.wav").status_code == 404
+    assert client.get("/api/cabs/stock/..%2Fvalidate.py", headers=h).status_code == 404
+    irp = tmp_path / "ir.wav"
+    write_wav(irp, (np.exp(-np.arange(24000) / 2000) * np.cos(np.arange(24000) * 0.3)).astype(np.float32))
+    ir = irp.read_bytes()
+    r = upload(client, h, "My 2x12.wav", ir, kind="cab")
+    assert r.status_code == 200, r.text
+    cab_id = r.json()["id"]
+    (mine,) = client.get("/api/cabs", headers=h).json()["uploads"]
+    assert mine["name"] == "My 2x12" and mine["url"] == f"/api/cabs/{cab_id}"
+    got = client.get(mine["url"], headers=h)
+    assert got.status_code == 200 and got.content == ir and got.headers["content-type"] == "audio/wav"
+    u = client.get("/api/uploads", headers=h).json()
+    assert [c["id"] for c in u["cabs"]] == [cab_id] and u["dis"] == []  # cabs never show as DIs
+    assert client.get("/api/signals", headers=h).json()["uploads"] == []
+    # A cab can't stand in for a DI in a run, and other people can't fetch it.
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("cab as di", [a, b], validation_input=cab_id))
+    assert r.status_code == 400, r.text
+    _, h2 = make_user("other@example.com")
+    assert client.get(mine["url"], headers=h2).status_code == 404
+    assert client.get("/api/cabs/not-a-uuid", headers=h).status_code == 404
+    assert client.delete(f"/api/uploads/{cab_id}", headers=h).json() == dict(ok=True)
+    assert client.get(mine["url"], headers=h).status_code == 404
+
+
+def test_long_or_silent_cabs_are_refused(client, user, tmp_path):
+    _, h = user
+    r = upload(client, h, "song.wav", wav_bytes(tmp_path, seconds=4.0), kind="cab")
+    assert r.status_code == 400 and "at most 3 s" in r.json()["detail"], r.text
+    silent = tmp_path / "silent.wav"
+    write_wav(silent, np.zeros(4800, np.float32))
+    r = upload(client, h, "silent.wav", silent.read_bytes(), kind="cab")
+    assert r.status_code == 400 and "silent" in r.json()["detail"], r.text
 
 
 def test_uploads_are_private(client, user, make_user):
@@ -657,3 +702,14 @@ def test_the_runs_capture_signal_is_not_a_listening_di(client, user, dburi, tmp_
     r = client.post("/api/train", headers=h, json=blend("cap", two_models(client, h), input=sweep))
     assert r.status_code == 200, r.text
     assert [e["file"] for e in run_row(dburi, r.json()["id"])["recipe"]["listen"]] == [take]
+
+
+def test_hosted_runs_only_take_the_offered_lengths(client, services, user):
+    """The page hides the 2,000-step quick test; the API refuses it too, so it can't be sent directly."""
+    assert Settings().step_choices == (12000, 30000)
+    services.settings = replace(services.settings, step_choices=(12000, 30000))
+    uid, h = user
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("quick", [a, b], steps=2000))
+    assert r.status_code == 400 and "12,000 steps or 30,000 steps" in r.json()["detail"]
+    assert client.post("/api/train", headers=h, json=blend("normal", [a, b], steps=12000)).status_code == 200

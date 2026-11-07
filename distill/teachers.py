@@ -159,11 +159,16 @@ def render(nam: str | Path, x: np.ndarray, cache_dir: Path, width: int = -1,
     return np.fromfile(out, "<f4")
 
 
+def render_workers() -> int:
+    """How many teacher renders run at once by default: one per core, less one for the rest."""
+    return int(os.environ.get("DISTILL_RENDER_WORKERS") or 0) or max(1, (os.cpu_count() or 2) - 1)
+
+
 def render_many(jobs: list[dict], x: np.ndarray, cache_dir: Path, input_tag: str,
                 workers: int | None = None, on_done=None) -> list[np.ndarray]:
     """jobs: dicts with 'path' and 'gain_db'. Renders in parallel, preserves order."""
     ensure_runner()
-    workers = workers or int(os.environ.get("DISTILL_RENDER_WORKERS") or 0) or max(1, (os.cpu_count() or 2) - 1)
+    workers = workers or render_workers()
 
     def one(job):
         y = render(job["path"], x, cache_dir, gain_db=job.get("gain_db", 0.0), input_tag=input_tag)

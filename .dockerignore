@@ -13,3 +13,4 @@ qualification/pinned-core/tests/
 **/*.pyc
 distill/ui-kit/*.png
 distill/tests/
+distill/cabs/

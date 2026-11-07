@@ -132,7 +132,18 @@ def prepare(r: dict, run_dir: Path) -> dict:
             done.append(1)
             write_progress(run_dir, dict(phase="rendering", teachers=len(jobs), rendered=len(done)))
 
+    # The validation DI renders alongside the capture signal, on the cores those renders leave
+    # free (at least one), instead of waiting for them to finish.
+    # The same file as both (same tag) is rendered once: two renders of one input would race on
+    # its cache file.
+    val_render = None
+    if val_in is not None and val_in[1] != tag:
+        T.ensure_runner()  # built once, before two threads could both try
+        spare = max(1, T.render_workers() - len(jobs))
+        val_render = _background(T.render_many, jobs, val_in[0], cache, val_in[1], spare)
     ys = T.render_many(jobs, x, cache, tag, on_done=rendered)
+    if val_in is not None and val_render is None:
+        val_render = (lambda raw: lambda: raw)(ys)
 
     # Hold out the end of the capture signal unless a separate validation file is given.
     n_val = int(len(x) * r["validation_fraction"]) if val_in is None else 0
@@ -161,8 +172,8 @@ def prepare(r: dict, run_dir: Path) -> dict:
 
     if val_in is not None:
         xv, vtag = val_in
-        print("Rendering teachers on the validation input...", flush=True)
-        yv = [y * g for y, g in zip(T.render_many(jobs, xv, cache, vtag), gains)]
+        print("Waiting for the validation input renders...", flush=True)
+        yv = [y * g for y, g in zip(val_render(), gains)]
         if offsets:
             yv = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(yv, offsets)]
     else:
@@ -206,9 +217,9 @@ def prepare(r: dict, run_dir: Path) -> dict:
         if j["band_weights"] is None:
             j.pop("band_weights")
 
-    def render_targets(xc: np.ndarray, ctag: str) -> list[np.ndarray]:
+    def render_targets(xc: np.ndarray, ctag: str, workers: int | None = None) -> list[np.ndarray]:
         """The run's target(s) on another input, made the same way as the training targets."""
-        yc = [y * g for y, g in zip(T.render_many(jobs, xc, cache, ctag), gains)]
+        yc = [y * g for y, g in zip(T.render_many(jobs, xc, cache, ctag, workers=workers), gains)]
         if offsets:
             yc = [S.apply_offset(y, o["delay"], o["polarity"]) for y, o in zip(yc, offsets)]
         if not mix:
@@ -249,28 +260,74 @@ def listen_clips(r: dict) -> list[dict]:
     return clips
 
 
-def write_listening(run_dir: Path, r: dict, data: dict, model, device, labels: list[str], mixes) -> list[dict]:
-    """Preview WAVs for every listening clip: the dry clip, then per tone the target (A) and the
-    student (B) at the same level. Returns the manifest the dashboard's Listen menu reads."""
-    per_clip = 1 + 2 * len(labels)
+def _background(fn, *args):
+    """Start fn(*args) on a daemon thread (a run that fails doesn't wait for it to exit). Returns a
+    function that waits for the result, re-raising whatever fn raised."""
+    box: dict = {}
+
+    def run():
+        try:
+            box["value"] = fn(*args)
+        except BaseException as e:
+            box["error"] = e
+
+    t = threading.Thread(target=run, name=getattr(fn, "__name__", "background"), daemon=True)
+    t.start()
+
+    def result():
+        t.join()
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
+    return result
+
+
+def listening_targets(r: dict, data: dict, n_tones: int, workers=lambda: None) -> list[dict]:
+    """Each listening clip's input and target(s), up to MAX_LISTEN_FILES files. None of it depends
+    on the student, so train() renders it in the background while the model trains, one teacher at
+    a time to leave the CPU to training (workers() is asked before each clip; once training is
+    over it gives the whole machine). The scoring DI reuses its validation render: teachers
+    are causal, so the first seconds of the full render are the clip's render."""
+    n = LISTEN_SECONDS * RATE
+    per_clip = 1 + 2 * n_tones
+    scoring = None
+    if r.get("validation_input"):
+        try:
+            scoring = _resolve(r, r["validation_input"]).resolve()
+        except (KeyError, TypeError, OSError):
+            pass
     out = []
     for c in listen_clips(r):
         if (len(out) + 1) * per_clip > MAX_LISTEN_FILES:
             print(f"Skipping the listening clip {c['name']}: this run already has {len(out)} clips.", flush=True)
             continue
         try:
-            xc = load_di(c["path"], RATE)[:LISTEN_SECONDS * RATE]
+            reuse = scoring is not None and c["path"] == scoring
+            xc = data["xv"][:n].copy() if reuse else load_di(c["path"], RATE)[:n]
             if len(xc) < RATE // 2:
                 raise ValueError("it is shorter than half a second")
-            print(f"Rendering the listening clip {c['name']}...", flush=True)
-            targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}")
+            if reuse:
+                targets = [t[:n].copy() for t in data["val_targets"]]
+            else:
+                print(f"Rendering the listening clip {c['name']}...", flush=True)
+                targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}", workers())
         except Exception as e:  # one bad clip must not cost the run its other previews
             print(f"Skipping the listening clip {c['name']}: {e}", flush=True)
             continue
+        out.append(dict(c, x=xc, targets=targets))
+    return out
+
+
+def write_listening(run_dir: Path, clips: list[dict], model, device, labels: list[str], mixes) -> list[dict]:
+    """Preview WAVs for every listening clip: the dry clip, then per tone the target (A) and the
+    student (B) at the same level. Returns the manifest the dashboard's Listen menu reads."""
+    out = []
+    for c in clips:
         k = f"c{len(out) + 1}"
+        xc = c["x"]
         entry = dict(name=c["name"], own=c["own"], input=f"preview-{k}-input.wav", tones=[])
         write_wav16(run_dir / entry["input"], xc)
-        for i, (label, t) in enumerate(zip(labels, targets)):
+        for i, (label, t) in enumerate(zip(labels, c["targets"])):
             y = predict(model, xc, mixes[i], device)
             # A and B get the same gain, and only if they would clip, so the comparison stays fair.
             peak = float(max(np.abs(t).max(), np.abs(y).max()))
@@ -298,6 +355,10 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     data = prepare(r, run_dir)
     morph = r["mode"] == "morph"
     n_tones = len(data["targets"]) if morph else 0
+    # The listening clips' targets render while the model trains, so the run ends sooner.
+    trained = threading.Event()
+    listening = _background(listening_targets, r, data, len(data["targets"]),
+                            lambda: None if trained.is_set() else 1)
     model = Student(r["student"], n_tones=n_tones, embed_dim=r["embed_dim"]).to(device)
     rf = model.receptive_field
     print(f"Student '{r['student']}' ({sum(p.numel() for p in model.parameters())} params) on {device}; "
@@ -383,7 +444,13 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
                     labels=[j["label"] for j in data["jobs"]]), run_dir / "student.pt")
     labels = [j["label"] for j in data["jobs"]] if morph else ["blend"]
     # Listening files on the DI clips (never the capture sweep), all at the same scale.
-    listen = write_listening(run_dir, r, data, model, device, labels,
+    trained.set()
+    try:
+        clips = listening()
+    except Exception as e:  # previews are a bonus: never fail a trained run over them
+        print(f"Skipping the listening clips: {e!r}", flush=True)
+        clips = []
+    listen = write_listening(run_dir, clips, model, device, labels,
                              [eye[i].tolist() if morph else None for i in range(len(labels))])
     report = dict(name=name, mode=r["mode"], student=r["student"], device=str(device),
                   best_mean_val_esr=best[0], teachers=data["jobs"], log=log, listen=listen,

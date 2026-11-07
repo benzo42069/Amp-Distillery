@@ -46,7 +46,7 @@ from .storage import LocalStorage
 STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"
 QUOTA_BYTES = 200 * 1024 * 1024
 MAX_UPLOADS = 300
-UPLOAD_LIMIT = {"teacher": V.MAX_NAM_BYTES, "di": V.MAX_DI_BYTES}
+UPLOAD_LIMIT = {"teacher": V.MAX_NAM_BYTES, "di": V.MAX_DI_BYTES, "cab": V.MAX_CAB_BYTES}
 MAX_WORKER_BODY = 4 * 1024 * 1024
 MAX_PUT_BYTES = 60 * 1024 * 1024
 # No inline script (the CSP allows none): hosted-boot.js sets window.DISTILL_HOSTED itself.
@@ -123,14 +123,43 @@ def register(app, s, current_user) -> None:
     def list_uploads(user: User = Depends(current_user)):
         used = db.one("select storage_bytes from profiles where user_id = %s", (user.id,))
         return dict(teachers=library_rows(user.id, "teacher"), dis=library_rows(user.id, "di"),
-                    used_bytes=used["storage_bytes"] if used else 0, quota_bytes=QUOTA_BYTES)
+                    cabs=library_rows(user.id, "cab"), used_bytes=used["storage_bytes"] if used else 0, quota_bytes=QUOTA_BYTES)
+
+    @app.get("/api/cabs")
+    def cabs(user: User = Depends(current_user)):
+        """The cabs the Listen section offers: the stock ones, then the user's own."""
+        return dict(stock=[dict(name=n, url=f"/api/cabs/stock/{f}") for f, n in V.STOCK_CABS],
+                    uploads=[dict(id=r["id"], name=r["file"], url=f"/api/cabs/{r['id']}")
+                             for r in library_rows(user.id, "cab")])
+
+    @app.get("/api/cabs/stock/{name}")
+    def stock_cab(name: str, user: User = Depends(current_user)):
+        """A stock cab, to signed-in users only, for playing (no download name, not cached publicly)."""
+        if name not in {f for f, _ in V.STOCK_CABS}:
+            raise R.NotFound(name)
+        return Response((V.STOCK_CAB_DIR / name).read_bytes(), media_type="audio/wav",
+                        headers={"Cache-Control": "private, max-age=3600", "Content-Disposition": "inline"})
+
+    @app.get("/api/cabs/{upload_id}")
+    def cab_file(upload_id: str, user: User = Depends(current_user)):
+        """One of the user's cab IRs, from our own origin (the page decodes it to play through)."""
+        try:
+            uuid.UUID(upload_id)
+        except ValueError:
+            raise R.NotFound(upload_id) from None
+        row = db.one("select storage_path from uploads where id = %s and user_id = %s and kind = 'cab' "
+                     "and validated", (upload_id, user.id))
+        if row is None:
+            raise R.NotFound(upload_id)
+        return Response(storage.get("uploads", row["storage_path"]), media_type="audio/wav",
+                        headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/uploads")
     def add_upload(request: Request, file: UploadFile = File(...), kind: str = Form(...),
                    user: User = Depends(current_user)):
         s.limit("upload", user.id)
         if kind not in UPLOAD_LIMIT:
-            raise ValueError("kind must be 'teacher' or 'di'")
+            raise ValueError("kind must be 'teacher', 'di' or 'cab'")
         name = Path(file.filename or "").name.strip()
         ext = ".nam" if kind == "teacher" else ".wav"
         if not name.lower().endswith(ext) or not 1 <= len(name) <= 200:
@@ -162,6 +191,8 @@ def register(app, s, current_user) -> None:
             if kind == "teacher":
                 V.check_nam(p)
                 info = {k: v for k, v in T.describe(p).items() if k != "path"}
+            elif kind == "cab":
+                duration = V.check_cab(p)
             else:
                 V.check_di(p)
                 duration = _wav_seconds(p)
@@ -254,7 +285,7 @@ def register(app, s, current_user) -> None:
     def train(body: dict, request: Request, user: User = Depends(current_user)):
         s.limit("train", user.id)
         C.ensure_profile(db, user.id, user.email, client_ip(request))
-        out = R.submit(db, user.id, body, s.settings.runpod_timeout_s)
+        out = R.submit(db, user.id, body, s.settings.runpod_timeout_s, s.settings.step_choices)
         s.kick()
         return out
 
@@ -340,8 +371,10 @@ def register(app, s, current_user) -> None:
                 return _err("link expired or invalid", 403)
             if not f.is_file():
                 return _err("Not found.", 404)
-            return FileResponse(f, filename=download, content_disposition_type="attachment") if download \
-                else FileResponse(f)
+            # Like Supabase's: the page plays previews through Web Audio, which needs CORS.
+            cors = {"Access-Control-Allow-Origin": "*"}
+            return FileResponse(f, filename=download, content_disposition_type="attachment", headers=cors) \
+                if download else FileResponse(f, headers=cors)
 
         @app.put("/_storage/{bucket}/{path:path}")
         async def storage_put(bucket: str, path: str, exp: int, sig: str, request: Request):

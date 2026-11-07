@@ -24,6 +24,7 @@ import re
 import secrets
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from distill import validate as V
 from distill.worker import GRACE, time_limit
@@ -88,7 +89,7 @@ def listen_dis(uploads: dict, scoring_di, capture=None) -> list[dict]:
     return [dict(file=str(u["id"]), name=u["name"]) for u in dis[:V.MAX_LISTEN_DIS]]
 
 
-def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0) -> dict:
+def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0, step_choices: tuple = ()) -> dict:
     """Validate, hold the credits and queue the run, in one transaction. A run that couldn't
     finish inside the GPU endpoint's execution timeout (gpu_timeout_s; 0 = unchecked) is refused
     up front, rather than killed by RunPod mid-training."""
@@ -105,6 +106,9 @@ def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0) -> dict:
         body = dict(body, listen=listen_dis(uploads, body.get("validation_input"), body.get("input")))
         recipe = V.build_recipe(body, lambda t: upload_id(t.get("path") or t.get("file"), "teacher"),
                                 lambda key, v: upload_id(v, "di"))
+        if step_choices and recipe["steps"] not in step_choices:
+            raise ValueError("Pick a training length from the list: "
+                             + " or ".join(f"{n:,} steps" for n in sorted(step_choices)) + ".")
         recipe["steps"] = min(max(recipe["steps"], C.MIN_STEPS), C.MAX_STEPS)
         for t in recipe["teachers"] + recipe.get("listen", []):  # the worker request names files by upload id
             t["file"] = t.pop("path")
@@ -398,7 +402,8 @@ def _recover_finished(db, storage, r) -> bool:
     prefix = output_prefix(r["user_id"], r["id"])
     issued = [n for n in (r["issued_outputs"] or []) if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
     try:
-        present = [n for n in issued if storage.size("outputs", f"{prefix}/{n}") is not None]
+        sizes = each(lambda n: storage.size("outputs", f"{prefix}/{n}"), issued)
+        present = [n for n, size in zip(issued, sizes) if size is not None]
     except Exception:
         return False
     if not any(n.endswith(".nam") for n in present):
@@ -456,9 +461,19 @@ def worker_start(db, storage, run_id: str, token: str) -> dict:
             _finish_failed(c, run_id, ("training",), "One of the files in this blend was deleted before it started. "
                            "Your credits were returned.")
         raise Conflict("file deleted")
-    downloads = {i: dict(url=storage.download_url("uploads", ups[i]["storage_path"], 3600),
-                         kind="nam" if ups[i]["kind"] == "teacher" else "wav") for i in ids}
+    urls = each(lambda i: storage.download_url("uploads", ups[i]["storage_path"], 3600), ids)
+    downloads = {i: dict(url=u, kind="nam" if ups[i]["kind"] == "teacher" else "wav") for i, u in zip(ids, urls)}
     return dict(request=recipe, downloads=downloads)
+
+
+def each(fn, items) -> list:
+    """fn over items, several at a time, in order. Storage calls are one HTTP round trip each,
+    so signing a run's 20-odd links one after another is what made pages and workers wait."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    with ThreadPoolExecutor(min(8, len(items))) as pool:
+        return list(pool.map(fn, items))
 
 
 def _esr(v):
@@ -548,7 +563,7 @@ def worker_uploads(db, storage, run_id: str, token: str, body: dict) -> dict:
     db.one("update runs set issued_outputs = (select coalesce(jsonb_agg(distinct x), '[]') from "
            "jsonb_array_elements_text(issued_outputs || %s::jsonb) x) where id = %s returning id",
            (json.dumps(names), run_id))
-    return dict(uploads={n: storage.upload_url("outputs", f"{prefix}/{n}") for n in names})
+    return dict(uploads=dict(zip(names, each(lambda n: storage.upload_url("outputs", f"{prefix}/{n}"), names))))
 
 
 def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
@@ -564,7 +579,8 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
         return dict(ok=True)
     prefix = output_prefix(run["user_id"], run_id)
     names = [n for n in body.get("files") or [] if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
-    present = [n for n in names if storage.size("outputs", f"{prefix}/{n}") is not None]
+    sizes = each(lambda n: storage.size("outputs", f"{prefix}/{n}"), names)
+    present = [n for n, size in zip(names, sizes) if size is not None]
     if not any(n.endswith(".nam") for n in present):
         with db.tx() as c:
             _finish_failed(c, run_id, ("training", "exporting"), "The finished model didn't arrive. Your credits "
@@ -684,8 +700,9 @@ def detail(db, storage, user_id: str, name: str) -> dict:
     s = summary(r, pos.get(r["id"]), _wait(r, pos, per, busy), busy and busy["name"])
     prefix = output_prefix(user_id, r["id"])
     files = sorted(n for n in r["outputs"] if n.endswith((".nam", ".wav")))
-    urls = {n: storage.download_url("outputs", f"{prefix}/{n}", 3600, filename=n if n.endswith(".nam") else None)
-            for n in files} if r["status"] == "done" else {}
+    urls = dict(zip(files, each(lambda n: storage.download_url(
+        "outputs", f"{prefix}/{n}", 3600, filename=n if n.endswith(".nam") else None), files))) \
+        if r["status"] == "done" else {}
     recipe = dict(r["recipe"])
     return dict(summary=s, recipe=recipe, report=r["report"], progress=r["progress"], files=files, urls=urls,
                 log=_log_text(r, s))

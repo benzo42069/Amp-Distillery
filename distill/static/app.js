@@ -497,7 +497,7 @@ function renderDetail(d, keepBlender) {
     const url = fileUrl;
     const listen = el("div", { class: "listen" });
     if (wavs.has("preview-input.wav")) {
-      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed"), el("span")));
+      listen.append(el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry input"), player(url("preview-input.wav"), "Your DI, unprocessed", false, true), el("span")));
     }
     const names = recipe.mode === "morph" ? labels : ["blend"];
     for (const n of names) {
@@ -506,8 +506,9 @@ function renderDetail(d, keepBlender) {
       if (!wavs.has(t)) continue;
       listen.append(el("div", { class: "ab" + (recipe.mode === "morph" ? "" : " single") },
         recipe.mode === "morph" ? el("span", { class: "lab" }, n) : null,
-        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target"),
-        player(url(st), "B · New model", true)));
+        // This layout has no Cab menu, so its players skip the cab (the dry flag).
+        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target", false, true),
+        player(url(st), "B · New model", true, true)));
     }
     kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"), listen));
   }
@@ -540,13 +541,13 @@ function listenSection(clips, wavs, url, morph) {
   const at = clips.findIndex((c) => c.name === S.listenClip);
   sel.value = String(at >= 0 ? at : 0);
   const rows = el("div", { class: "listen" });
+  const cab = cabPicker();
   const show = () => {
     const c = clips[Number(sel.value)] || clips[0];
     S.listenClip = c.name;
-    for (const a of players) a.pause();
-    players.clear();
+    stopPlayers();
     rows.replaceChildren(
-      el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`), el("span")),
+      el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`, false, true), el("span")),
       ...c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student)).map((t) =>
         el("div", { class: "ab" + (morph ? "" : " single") },
           morph ? el("span", { class: "lab" }, t.label) : null,
@@ -558,17 +559,163 @@ function listenSection(clips, wavs, url, morph) {
   show();
   return el("div", {},
     el("h4", {}, "Listen · A is the target, B is your new model, same level"),
-    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel)),
+    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel), cab),
     rows);
+}
+
+/* Cabs. Most captures are of an amp head alone, which sounds harsh without a speaker, so A and
+   B can play through a cab impulse response: a stock cab or (hosted) one of the user's own.
+   It runs in the browser (Web Audio): A and B go through the same cab at the same level, the
+   dry clip never does, and changing cab is instant, on old runs too. Kept by URL. */
+const CAB = { list: null, ctx: null, bus: null, chain: null, buffers: new Map(), url: "", turn: 0 };
+// After normalising the IR to unit energy (at 48 kHz), -12 dB lands near the dry level. A cab
+// with a big low resonance can still go over full scale, so a limiter sits at the end.
+const CAB_TRIM = 0.25;
+try { CAB.url = localStorage.getItem("distill.cabUrl") || ""; } catch { /* storage blocked */ }
+const keepCab = (url) => { CAB.url = url; try { localStorage.setItem("distill.cabUrl", url); } catch { /* blocked */ } };
+const routed = new WeakSet();
+// Hosted: a cab was deleted from Manage uploads. Reload the list and redraw, so a deleted cab
+// that was playing comes off at once.
+window.distillCabsChanged = async () => {
+  try { CAB.list = await api("/api/cabs"); } catch { CAB.list = null; }
+  applyCab();
+  if (S.detail) renderDetail(S.detail);
+};
+
+function cabContext() {
+  if (!CAB.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    CAB.ctx = new AC();
+    CAB.bus = CAB.ctx.createGain(); // every A and B player feeds this; it goes to the cab or straight out
+    CAB.bus.connect(CAB.ctx.destination);
+  }
+  return CAB.ctx;
+}
+
+/* Route a player through Web Audio (once; an element can't be unrouted). Called on play. */
+function routePlayer(audio, dry) {
+  const ctx = cabContext();
+  if (!ctx) return;
+  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  if (routed.has(audio)) return;
+  routed.add(audio);
+  audio.webAudio = ctx.createMediaElementSource(audio);
+  audio.webAudio.connect(dry ? ctx.destination : CAB.bus);
+}
+
+async function cabBuffer(c) {
+  if (!CAB.buffers.has(c.url)) {
+    const job = (async () => {
+      const r = await fetch(c.url);
+      if (!r.ok) throw new Error(`Couldn't load the cab ${c.name}.`);
+      const b = await CAB.ctx.decodeAudioData(await r.arrayBuffer());
+      let e = 0;
+      for (let ch = 0; ch < b.numberOfChannels; ch++) for (const v of b.getChannelData(ch)) e += v * v;
+      // Unit energy per channel, corrected to 48 kHz so the level doesn't depend on the device's rate.
+      const k = e > 0 ? Math.sqrt(48000 / b.sampleRate) / Math.sqrt(e / b.numberOfChannels) : 0;
+      for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; }
+      return b;
+    })();
+    CAB.buffers.set(c.url, job);
+    job.catch(() => CAB.buffers.delete(c.url));
+  }
+  return CAB.buffers.get(c.url);
+}
+
+const allCabs = () => CAB.list ? [...CAB.list.stock, ...CAB.list.uploads] : [];
+
+/* Point the bus at the chosen cab (or straight out). The newest choice wins a slow load. */
+async function applyCab() {
+  const turn = ++CAB.turn;
+  const c = allCabs().find((x) => x.url === CAB.url);
+  if (!c && !CAB.ctx) return; // nothing routed yet and nothing to do
+  if (!cabContext()) return;
+  let buffer = null;
+  if (c) {
+    try { buffer = await cabBuffer(c); } catch (e) { cabMsg(e.message); }
+  }
+  if (turn !== CAB.turn) return;
+  CAB.bus.disconnect();
+  if (CAB.chain) for (const n of CAB.chain) n.disconnect();
+  CAB.chain = null;
+  if (!buffer) { CAB.bus.connect(CAB.ctx.destination); return; }
+  const conv = CAB.ctx.createConvolver();
+  conv.normalize = false;
+  conv.buffer = buffer;
+  const trim = CAB.ctx.createGain();
+  trim.gain.value = CAB_TRIM;
+  const limit = CAB.ctx.createDynamicsCompressor(); // a limiter: idle until about -1 dBFS
+  limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20;
+  limit.attack.value = 0.002; limit.release.value = 0.1;
+  CAB.bus.connect(conv); conv.connect(trim); trim.connect(limit); limit.connect(CAB.ctx.destination);
+  CAB.chain = [conv, trim, limit];
+}
+
+function cabMsg(text) { const m = $("#cabMsg"); if (m) m.textContent = text || ""; }
+
+function cabPicker() {
+  const sel = el("select", { id: "listenCab" }, el("option", { value: "" }, "None (amp only)"));
+  const fill = () => {
+    const opt = (c) => el("option", { value: c.url }, c.name);
+    const { stock = [], uploads = [] } = CAB.list || {};
+    sel.replaceChildren(el("option", { value: "" }, "None (amp only)"),
+      stock.length ? el("optgroup", { label: "Stock cabs" }, stock.map(opt)) : null,
+      uploads.length ? el("optgroup", { label: "Your cabs" }, uploads.map(opt)) : null);
+    sel.value = allCabs().some((c) => c.url === CAB.url) ? CAB.url : "";
+  };
+  const load = async () => {
+    try { CAB.list = await api("/api/cabs"); } catch { CAB.list = CAB.list || { stock: [], uploads: [] }; }
+    fill();
+    applyCab();
+  };
+  if (CAB.list) fill(); else load();
+  sel.addEventListener("change", () => {
+    keepCab(sel.value);
+    cabMsg("");
+    applyCab();
+  });
+  const kids = [el("label", { for: "listenCab" }, "Cab"), el("span", { class: "select" }, sel)];
+  if (HOSTED) {
+    const picker = el("input", { type: "file", accept: ".wav", hidden: true });
+    picker.addEventListener("change", async () => {
+      const f = picker.files[0];
+      picker.value = "";
+      if (!f) return;
+      cabMsg(`Uploading ${f.name}…`);
+      const body = new FormData();
+      body.append("kind", "cab");
+      body.append("file", f);
+      try {
+        const r = await fetch("/api/uploads", { method: "POST", body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || j.detail || `Upload failed (${r.status})`);
+        CAB.list = await api("/api/cabs");
+        const mine = CAB.list.uploads.find((c) => c.id === j.id);
+        if (mine) keepCab(mine.url);
+        fill();
+        applyCab();
+        cabMsg(j.duplicate ? `${f.name} was already uploaded.` : "");
+      } catch (e) { cabMsg(e.message); }
+    });
+    kids.push(picker, el("button", { type: "button", class: "ghost", onclick: () => picker.click(),
+      title: "A speaker cabinet impulse response (WAV, up to 3 s)" }, icon("add"), "Upload a cab IR"));
+  }
+  kids.push(el("span", { id: "cabMsg", class: "explain", role: "status" }));
+  return el("span", { class: "cab-pick" }, kids);
 }
 
 /* Glass A/B players. Starting one pauses the others, so A/B switching is one tap. */
 const players = new Set();
-function stopPlayers() { for (const a of players) a.pause(); players.clear(); }
+function stopPlayers() {
+  for (const a of players) { a.pause(); if (a.webAudio) a.webAudio.disconnect(); } // let a dropped player go
+  players.clear();
+}
 const fmtT = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
-function player(src, cap, isB) {
+function player(src, cap, isB, dry) {
   const audio = new Audio();
   audio.preload = "metadata"; // local files: just enough to show the length
+  audio.crossOrigin = "anonymous"; // hosted previews come from storage; Web Audio needs them CORS-clean
   audio.src = src;
   players.add(audio);
   const ic = icon("play");
@@ -578,7 +725,11 @@ function player(src, cap, isB) {
   const btn = el("button", {
     type: "button", class: "pb", "aria-label": `Play ${cap}`,
     onclick: () => {
-      if (audio.paused) { for (const a of players) if (a !== audio) a.pause(); audio.play().catch(() => {}); }
+      if (audio.paused) {
+        for (const a of players) if (a !== audio) a.pause();
+        try { routePlayer(audio, dry); } catch { /* plays without the cab */ }
+        audio.play().catch(() => {});
+      }
       else audio.pause();
     },
   }, ic);

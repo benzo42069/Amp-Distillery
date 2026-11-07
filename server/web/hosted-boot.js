@@ -125,7 +125,7 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
   function renderManage(u) {
     const box = $("#uploadList");
     if (!box) return;
-    const rows = [...u.teachers.map((r) => [r, "model"]), ...u.dis.map((r) => [r, "DI"])];
+    const rows = [...u.teachers.map((r) => [r, "model"]), ...u.dis.map((r) => [r, "DI"]), ...(u.cabs || []).map((r) => [r, "cab"])];
     box.replaceChildren(...rows.map(([r, kind]) => h("div", { class: "upload-row" },
       h("span", { class: "nm", title: r.upload_name }, r.upload_name), h("span", { class: "tag" }, `${kind} · ${mb(r.size)}`),
       h("button", { type: "button", class: "rm", "aria-label": `Delete ${r.upload_name}`, onclick: () => remove(r) },
@@ -137,6 +137,7 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
     if (!confirm(`Delete ${r.upload_name}? Runs you already finished keep their results.`)) return;
     try {
       await getJSON(`/api/uploads/${r.id}`, { method: "DELETE" });
+      if (window.distillCabsChanged) window.distillCabsChanged();
       await refreshUploads();
       if (window.distillReloadLibrary) await window.distillReloadLibrary();
     } catch (e) { say(e.message, "err"); }
