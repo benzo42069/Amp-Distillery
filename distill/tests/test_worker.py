@@ -4,7 +4,7 @@
     python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500
     python -m distill.tests.test_worker --quick               # checks only, no training
 
-Covers: request validation, a reused job token, a bad .nam and a stereo DI (rejected with
+Covers: request validation, a reused job token, a bad .nam and a 22 kHz DI (rejected with
 a message), one full mix job (valid .nam uploaded, progress and snapshots relayed), and
 a stop request mid-run (ends early, still uploads the best model).
 """
@@ -71,17 +71,19 @@ def test_validate(nam: Path, tmp: Path):
     write_wav(mono, np.zeros(48000, np.float32))
     V.check_di(mono)
     check(True, "48 kHz mono DI passes check_di")
-    raises(lambda: V.check_di(_stereo(tmp / "stereo.wav")), "mono")
+    V.check_di(_stereo(tmp / "stereo.wav"))
+    check(True, "48 kHz stereo DI passes check_di")
+    raises(lambda: V.check_di(_stereo(tmp / "low.wav", rate=22050)), "between 44.1 and 192 kHz")
     long = tmp / "long.wav"
     write_wav(long, np.zeros(48000 * 241, np.float32))
     raises(lambda: V.check_di(long), "longer than")
 
 
-def _stereo(p: Path) -> Path:
+def _stereo(p: Path, rate: int = 48000) -> Path:
     import struct
     frames = 4800
     data = b"\x00\x00" * 2 * frames
-    fmt = struct.pack("<HHIIHH", 1, 2, 48000, 48000 * 4, 4, 16)
+    fmt = struct.pack("<HHIIHH", 1, 2, rate, rate * 4, 4, 16)
     p.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE" + b"fmt " + struct.pack("<I", 16)
                   + fmt + b"data" + struct.pack("<I", len(data)) + data)
     return p
@@ -112,9 +114,9 @@ def test_rejections(api: FakeApi, teachers: list[Path], tmp: Path):
     check(not r["ok"] and "44100 Hz" in r["error"], f"44.1 kHz model rejected: {r['error']}")
     check(api.runs["badnam"]["done"]["ok"] is False, "failure reported to /worker/done")
 
-    api.add_file("stereo", _stereo(tmp / "stereo.wav"))
-    r = job(api, "stereo", dict(req, input="stereo"))
-    check(not r["ok"] and "mono" in r["error"], f"stereo DI rejected: {r['error']}")
+    api.add_file("low", _stereo(tmp / "low.wav", rate=22050))
+    r = job(api, "low", dict(req, input="low"))
+    check(not r["ok"] and "44.1" in r["error"], f"22 kHz DI rejected: {r['error']}")
     r = job(api, "unknown", dict(req, teachers=[dict(file="t9", label="A")]))
     check(not r["ok"] and "Unknown file" in r["error"], "file id not in downloads is rejected")
     r = job(api, "path", dict(req, teachers=[dict(file="../../etc/passwd", label="A")]))

@@ -118,20 +118,29 @@ def test_upload_validates_and_lists(client, user, tmp_path):
     ("big.nam", b"x" * (5 * 1024 * 1024 + 1), "teacher", "larger than"),
     ("song.mp3", b"ID3", "teacher", "Choose a .nam"),
     ("empty.nam", b"", "teacher", "empty"),
-    ("stereo.wav", "stereo", "di", "mono"),
-    ("44k.wav", "44k", "di", "48 kHz"),
+    ("quad.wav", "quad", "di", "mono or stereo"),
+    ("22k.wav", "22k", "di", "between 44.1 and 192 kHz"),
     ("junk.wav", b"RIFFxxxxWAVEjunk", "di", "missing"),
 ])
 def test_bad_uploads_are_refused(client, user, tmp_path, name, data, kind, msg):
     _, h = user
-    if data == "stereo":
-        data = wav_bytes(tmp_path, channels=2)
-    elif data == "44k":
-        data = wav_bytes(tmp_path, rate=44100)
+    if data == "quad":
+        data = wav_bytes(tmp_path, channels=4)
+    elif data == "22k":
+        data = wav_bytes(tmp_path, rate=22050)
     r = upload(client, h, name, data, kind)
     assert r.status_code == 400 and msg in r.json()["detail"], r.text
     assert name in r.json()["detail"] or msg in ("Choose a .nam",)
     assert client.get("/api/uploads", headers=h).json()["used_bytes"] == 0
+
+
+@pytest.mark.parametrize("rate,channels", [(44100, 2), (44100, 1), (96000, 1), (192000, 2)])
+def test_other_di_formats_are_accepted(client, user, tmp_path, rate, channels):
+    _, h = user
+    r = upload(client, h, "take.wav", wav_bytes(tmp_path, seconds=2.0, channels=channels, rate=rate), kind="di")
+    assert r.status_code == 200, r.text
+    (di,) = client.get("/api/uploads", headers=h).json()["dis"]
+    assert abs(di["duration_s"] - 2.0) < 0.01
 
 
 def test_quota_and_delete(client, user, dburi, monkeypatch):

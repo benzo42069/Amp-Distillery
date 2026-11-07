@@ -21,7 +21,7 @@ import torch
 from . import shaping as S
 from . import teachers as T
 from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
-from .audio import read_wav, rms_db, write_wav
+from .audio import load_di, read_wav, rms_db, write_wav
 from .student import Student, save_nam
 
 RATE = 48000
@@ -77,10 +77,7 @@ def _load_input(r: dict, key: str) -> tuple[np.ndarray, str] | None:
     if not r.get(key):
         return None
     p = _resolve(r, r[key])
-    x, rate = read_wav(p)
-    if rate != RATE:
-        raise ValueError(f"{p} is {rate} Hz; teachers are 48 kHz. Resample it to 48 kHz first.")
-    return x, T.sha256(p)
+    return load_di(p, RATE), T.sha256(p)
 
 
 def esr(y: torch.Tensor, t: torch.Tensor) -> torch.Tensor:

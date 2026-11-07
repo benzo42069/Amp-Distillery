@@ -29,6 +29,7 @@ MAX_NAM_BYTES = 5 * 1024 * 1024
 ARCHITECTURES = ("WaveNet", "LSTM", "SlimmableContainer")  # what the Rust renderer runs
 MAX_DI_BYTES = 50 * 1024 * 1024
 MAX_DI_SECONDS = 4 * 60
+MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000  # resampled to 48 kHz when used (audio.load_di)
 
 
 def build_recipe(body: dict, teacher_path: Callable[[dict], str],
@@ -141,7 +142,8 @@ def check_nam(path: str | Path) -> dict:
 
 
 def check_di(path: str | Path) -> None:
-    """A DI (capture input) must be a 48 kHz mono WAV, at most 4 minutes and 50 MB."""
+    """A DI (capture input) must be a mono or stereo WAV at 44.1 to 192 kHz, at most 4 minutes
+    and 50 MB, in a sample format audio.read_wav understands."""
     p = Path(path)
     size = p.stat().st_size
     if size > MAX_DI_BYTES:
@@ -166,10 +168,14 @@ def check_di(path: str | Path) -> None:
                 f.seek(n + (n & 1), 1)
     if fmt is None or len(fmt) < 16 or data_bytes is None:
         raise ValueError(f"{p.name} is missing its format or audio data.")
-    _, channels, rate, _, align, _ = struct.unpack("<HHIIHH", fmt[:16])
-    if channels != 1:
-        raise ValueError(f"{p.name} has {channels} channels; it must be mono.")
-    if rate != RATE:
-        raise ValueError(f"{p.name} is {rate} Hz; it must be 48 kHz.")
-    if align == 0 or data_bytes // align > MAX_DI_SECONDS * RATE:
+    tag, channels, rate, _, align, bits = struct.unpack("<HHIIHH", fmt[:16])
+    if tag == 0xFFFE and len(fmt) >= 26:  # WAVE_FORMAT_EXTENSIBLE: the real format is in the sub-format
+        tag = struct.unpack("<H", fmt[24:26])[0]
+    if channels not in (1, 2):
+        raise ValueError(f"{p.name} has {channels} channels; it must be mono or stereo.")
+    if not MIN_DI_RATE <= rate <= MAX_DI_RATE:
+        raise ValueError(f"{p.name} is {rate} Hz; it must be between 44.1 and 192 kHz.")
+    if (tag, bits) not in ((1, 16), (1, 24), (1, 32), (3, 32), (3, 64)):
+        raise ValueError(f"{p.name} must be 16, 24 or 32-bit PCM, or 32/64-bit float.")
+    if align == 0 or data_bytes // align > MAX_DI_SECONDS * rate:
         raise ValueError(f"{p.name} is longer than {MAX_DI_SECONDS // 60} minutes.")
