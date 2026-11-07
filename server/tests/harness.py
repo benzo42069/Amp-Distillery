@@ -20,6 +20,20 @@ SHIM = Path(__file__).with_name("supabase_shim.sql")
 SUPABASE_URL = "https://test-project.supabase.co"
 PGDATA = Path(os.environ.get("TEST_PGDATA") or Path(tempfile.gettempdir()) / "amp-distillery-pg")
 
+# Every test gets its own database, named t_<pid>_<random>. The prefix is how leftovers are
+# identified; the pid says whether the run that made one is still going.
+TEST_DB_PREFIX = "t_"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # someone else's process, alive
+    return True
+
 _server = None
 
 
@@ -28,13 +42,33 @@ def postgres_uri() -> str:
     if _server is None:
         import pgserver
         _server = pgserver.get_server(str(PGDATA), cleanup_mode="stop")
+        _drop_leftover_databases(_server.get_uri())
     return _server.get_uri()
+
+
+def _drop_leftover_databases(base: str) -> None:
+    """Drop test databases left behind by a run that was killed before its teardown ran.
+
+    PGDATA outlives the process (cleanup_mode="stop"), so without this sweep a killed run
+    leaves its databases behind and the data directory grows without bound. Several test runs
+    can share the server at once (pgserver reuses it across processes), so only databases
+    whose run has ended are dropped, never ones another live run is using.
+    """
+    with psycopg.connect(base, autocommit=True) as c:
+        rows = c.execute("select datname from pg_database where left(datname, 2) = %s",
+                         (TEST_DB_PREFIX,)).fetchall()
+        for (name,) in rows:
+            pid = name[len(TEST_DB_PREFIX):].split("_", 1)[0]
+            # Names without a pid come from before pids were added: no live run makes those.
+            if pid.isdigit() and _pid_alive(int(pid)):
+                continue
+            c.execute(f'drop database if exists "{name}" with (force)')
 
 
 def fresh_database() -> str:
     """A new empty database with the shim and every migration (except storage) applied."""
     base = postgres_uri()
-    name = f"t_{uuid.uuid4().hex[:12]}"
+    name = f"{TEST_DB_PREFIX}{os.getpid()}_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(base, autocommit=True) as c:
         c.execute(f'create database "{name}"')
     uri = base.replace("/postgres?", f"/{name}?", 1)
@@ -45,6 +79,15 @@ def fresh_database() -> str:
                 continue
             c.execute(m.read_text())
     return uri
+
+
+def drop_database(uri: str) -> None:
+    """Drop a database created by fresh_database(), so a full run doesn't accumulate them."""
+    name = psycopg.conninfo.conninfo_to_dict(uri).get("dbname") or ""
+    if not name.startswith(TEST_DB_PREFIX):
+        return  # never drop anything we didn't create
+    with psycopg.connect(postgres_uri(), autocommit=True) as c:
+        c.execute(f'drop database if exists "{name}" with (force)')
 
 
 class Keys:
