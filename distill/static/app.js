@@ -516,11 +516,14 @@ function renderDetail(d, keepBlender) {
       if (!wavs.has(t)) continue;
       listen.append(el("div", { class: "ab" + (recipe.mode === "morph" ? "" : " single") },
         recipe.mode === "morph" ? el("span", { class: "lab" }, n) : null,
-        // This layout has no Cab menu, so its players skip the cab (the dry flag).
-        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target", false, true),
-        player(url(st), "B · New model", true, true)));
+        player(url(t), recipe.mode === "morph" ? "A · Original" : "A · Target"),
+        player(url(st), "B · New model", true)));
     }
-    kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"), listen));
+    kids.push(el("div", {}, el("h4", {}, "Listen · A is the target, B is your new model, same level, held-out audio"),
+      el("p", { class: "explain", style: "margin-bottom:10px" }, "This run is from before the clip menu, so it has one "
+        + "preview. Train again to hear it on your DIs and the built-in clips."),
+      el("div", { class: "listen-pick" }, cabPicker()),
+      listen));
   }
 
   // Further .nam files (morph runs export one per tone and per blend point).
