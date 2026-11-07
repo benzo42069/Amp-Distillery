@@ -37,6 +37,7 @@ function friendly(e) {
   if (/pwned|leaked|breach|compromised/i.test(m)) return "That password has shown up in a data breach. Pick a different one.";
   if (/password.*(short|least)/i.test(m)) return "Pick a longer password: at least 8 characters.";
   if (/weak/i.test(m)) return "That password is too easy to guess. Pick a longer or less common one.";
+  if (/audience|nonce|id_token|provider is not enabled/i.test(m)) return "Google sign-in isn't working right now. Use email, or try again later.";
   if (/token has expired|invalid.*otp|otp.*invalid/i.test(m)) return "That code didn't work. Check it, or ask for a new one.";
   return m;
 }
@@ -57,8 +58,13 @@ config().then((c) => {
   const on = new Set(c.providers || []);
   $("#google").hidden = !on.has("google");
   if (on.has("google") && c.google_client_id) {
-    // Google's own button when it loads; the redirect button stays as the fallback.
-    const box = $("#googleGsi"), fallback = () => { box.hidden = true; $("#google").hidden = false; };
+    // Google's own button. No redirect fallback: once Google's consent screen is branded, the
+    // Supabase callback is no longer an allowed redirect, so that button would only show an error.
+    const box = $("#googleGsi"), fallback = () => {
+      box.hidden = true;
+      $("#orEmail").hidden = !on.has("apple");
+      say("Google sign-in didn't load (an ad or tracker blocker can stop it). Reload to try again, or use email.", "err");
+    };
     box.hidden = false;
     $("#google").hidden = true;
     googleButton(box, () => { remember(); location.href = "/app.html"; }, (e) => say(friendly(e), "err"))
