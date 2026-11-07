@@ -13,7 +13,11 @@ from . import harness as H
 
 @pytest.fixture
 def dburi():
-    return H.fresh_database()
+    uri = H.fresh_database()
+    try:
+        yield uri
+    finally:
+        H.drop_database(uri)
 
 
 @pytest.fixture

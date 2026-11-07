@@ -20,6 +20,9 @@ SHIM = Path(__file__).with_name("supabase_shim.sql")
 SUPABASE_URL = "https://test-project.supabase.co"
 PGDATA = Path(os.environ.get("TEST_PGDATA") or Path(tempfile.gettempdir()) / "amp-distillery-pg")
 
+# Every test gets its own database; the prefix is how leftovers are identified and swept.
+TEST_DB_PREFIX = "t_"
+
 _server = None
 
 
@@ -28,7 +31,21 @@ def postgres_uri() -> str:
     if _server is None:
         import pgserver
         _server = pgserver.get_server(str(PGDATA), cleanup_mode="stop")
+        _drop_leftover_databases(_server.get_uri())
     return _server.get_uri()
+
+
+def _drop_leftover_databases(base: str) -> None:
+    """Drop test databases left behind by a run that was killed before its teardown ran.
+
+    PGDATA outlives the process (cleanup_mode="stop"), so without this sweep a killed run
+    leaves its databases behind and the data directory grows without bound.
+    """
+    with psycopg.connect(base, autocommit=True) as c:
+        rows = c.execute("select datname from pg_database where left(datname, 2) = %s",
+                         (TEST_DB_PREFIX,)).fetchall()
+        for (name,) in rows:
+            c.execute(f'drop database if exists "{name}" with (force)')
 
 
 def fresh_database() -> str:
@@ -45,6 +62,15 @@ def fresh_database() -> str:
                 continue
             c.execute(m.read_text())
     return uri
+
+
+def drop_database(uri: str) -> None:
+    """Drop a database created by fresh_database(), so a full run doesn't accumulate them."""
+    name = psycopg.conninfo.conninfo_to_dict(uri).get("dbname") or ""
+    if not name.startswith(TEST_DB_PREFIX):
+        return  # never drop anything we didn't create
+    with psycopg.connect(postgres_uri(), autocommit=True) as c:
+        c.execute(f'drop database if exists "{name}" with (force)')
 
 
 class Keys:
