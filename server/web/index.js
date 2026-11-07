@@ -1,6 +1,6 @@
 // The landing page's sign-in panel: Create account / Sign in, each with Google, Apple, or email
 // and password. A one-time email code is offered as a fallback on the Sign in tab.
-import { session, signInWith, signUp, signInPassword, resetPassword, resendConfirm, emailLink, emailCode, config } from "/auth.js";
+import { session, signInWith, googleButton, signUp, signInPassword, resetPassword, resendConfirm, emailLink, emailCode, config } from "/auth.js";
 
 const $ = (s) => document.querySelector(s);
 const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = "msg " + cls; };
@@ -56,6 +56,14 @@ config().then((c) => {
   $("#grant").textContent = c.free_grant.toLocaleString("en-US");
   const on = new Set(c.providers || []);
   $("#google").hidden = !on.has("google");
+  if (on.has("google") && c.google_client_id) {
+    // Google's own button when it loads; the redirect button stays as the fallback.
+    const box = $("#googleGsi"), fallback = () => { box.hidden = true; $("#google").hidden = false; };
+    box.hidden = false;
+    $("#google").hidden = true;
+    googleButton(box, () => { remember(); location.href = "/app.html"; }, (e) => say(friendly(e), "err"))
+      .then((ok) => { if (!ok) fallback(); }).catch(fallback);
+  }
   $("#apple").hidden = !on.has("apple");
   $("#orEmail").hidden = !on.size;
 }).catch(() => {});

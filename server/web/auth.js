@@ -53,6 +53,33 @@ export async function session() {
   return data.session;
 }
 
+// Google's own button (Google Identity Services). Its ID token goes straight to Supabase, so
+// Google shows this site, not the Supabase project's address. Returns false when not set up.
+const GSI = "https://accounts.google.com/gsi/client";
+export async function googleButton(box, done, failed) {
+  const c = await config();
+  if (!c.google_client_id || c.dev_login) return false;
+  if (!window.google?.accounts?.id) await loadScript(GSI);
+  const raw = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)));
+  const hashed = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  window.google.accounts.id.initialize({
+    client_id: c.google_client_id, nonce: hashed, ux_mode: "popup", auto_select: false, itp_support: true,
+    callback: async (r) => {
+      try {
+        const { error } = await (await supa()).auth.signInWithIdToken({ provider: "google", token: r.credential, nonce: raw });
+        if (error) throw error;
+        done();
+      } catch (e) { failed(e); }
+    },
+  });
+  window.google.accounts.id.renderButton(box, {
+    type: "standard", theme: "filled_black", size: "large", shape: "pill", text: "continue_with",
+    logo_alignment: "center", width: Math.max(200, Math.min(400, Math.round(box.getBoundingClientRect().width) || 320)),
+  });
+  return true;
+}
+
 export async function signInWith(provider) {  // "google" | "apple"
   const { error } = await (await supa()).auth.signInWithOAuth({
     provider, options: { redirectTo: location.origin + "/app.html" },

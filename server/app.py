@@ -80,7 +80,8 @@ def create_app(services: Services) -> FastAPI:
         return dict(supabase_url=s.settings.supabase_url, supabase_anon_key=s.settings.supabase_anon_key,
                     free_grant=C.FREE_GRANT, credits_per_teacher=C.CREDITS_PER_TEACHER,
                     min_steps=C.MIN_STEPS, max_steps=C.MAX_STEPS, dev_login=s.settings.dev_login,
-                    providers=sorted(s.settings.auth_providers))
+                    providers=sorted(s.settings.auth_providers),
+                    google_client_id=s.settings.google_client_id if "google" in s.settings.auth_providers else "")
 
     if s.settings.dev_login:
         import time as _time

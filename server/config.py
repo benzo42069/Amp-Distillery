@@ -52,6 +52,9 @@ class Settings:
     # Social sign-in buttons to show ("google,apple"); only list providers switched on in Supabase.
     auth_providers: frozenset = field(default_factory=lambda: frozenset(
         p.strip().lower() for p in _env("AUTH_PROVIDERS").split(",") if p.strip() in ("google", "apple")))
+    # The Google OAuth web client id (public). Set, the Google button signs in with Google's own
+    # script and hands the ID token to Supabase, so Google never shows Supabase's address.
+    google_client_id: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_ID"))
     # The RunPod endpoint's execution timeout in seconds; runs that couldn't finish inside it are
     # refused. 0 = not checked. Keep it equal to the endpoint's setting.
     runpod_timeout_s: int = field(default_factory=lambda: int(_env("RUNPOD_TIMEOUT_S", "0")))

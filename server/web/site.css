@@ -57,6 +57,7 @@ input.code { font-family: var(--mono); letter-spacing: .3em; text-align: center;
 /* Apple's guidelines: a plain black or white button with their wording. Swap in Apple's
    official button artwork before launch (hosting plan, section 2). */
 button.ghost.apple { background: #fff; color: #000; }
+.gsi { display: flex; justify-content: center; min-height: 44px; color-scheme: normal; }
 button.ghost.apple::before { border-image: none; }
 
 /* The hosted dashboard (/app): signed-in bar, notices and the upload area. */
