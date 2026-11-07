@@ -45,7 +45,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select { font: inherit; color: inherit; }
-h2 { font: 600 13px/1.2 "Cinzel", "Trajan Pro", Georgia, serif; text-transform: uppercase; letter-spacing: .2em; margin: 0; color: var(--muted); }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; margin: 0; color: var(--muted); font-weight: 600; }
 h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -98,6 +98,8 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
 .panel { border-radius: 14px; padding: 22px; min-width: 0; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; min-height: 22px; }
 .panel-head h2 { display: flex; align-items: center; gap: 8px; }
+/* Panel titles in letter-spaced Cinzel, like Descent's PITCH REGISTER label. */
+.panel-head h2 { font: 600 13px/1.2 "Cinzel", "Trajan Pro", Georgia, serif; letter-spacing: .2em; }
 .panel-head h2 .i { width: 16px; height: 16px; color: var(--accent); }
 .count, .hint { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 18px 4px; }

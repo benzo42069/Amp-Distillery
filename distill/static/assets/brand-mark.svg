@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- The Amp Distillery: a vacuum tube in a pot still, one drop out. -->
   <defs><linearGradient id="chrome" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="60">
-    <stop offset="0" stop-color="#f6fcff"/><stop offset=".18" stop-color="#cfe4ec"/><stop offset=".38" stop-color="#e9f0f3"/>
+    <stop offset="0" stop-color="#ecfaff"/><stop offset=".18" stop-color="#cfe4ec"/><stop offset=".38" stop-color="#e9eef0"/>
     <stop offset=".6" stop-color="#aab6bd"/><stop offset=".82" stop-color="#76848d"/><stop offset="1" stop-color="#56636c"/>
   </linearGradient></defs>
   <circle cx="24" cy="41" r="17" fill="none" stroke="url(#chrome)" stroke-width="3.6"/>

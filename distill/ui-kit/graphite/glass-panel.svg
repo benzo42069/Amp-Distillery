@@ -14,7 +14,7 @@
 <radialGradient id="pglint" cx="0" cy="0" r="1"><stop offset="0" stop-color="#e9eef0" stop-opacity="0.12"/><stop offset="1" stop-color="#e9eef0" stop-opacity="0"/></radialGradient><clipPath id="pclip"><rect x="36" y="36" width="168" height="168" rx="14"/></clipPath></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Glass panel">
 <rect id="pshadowrect" inkscape:label="shadow" x="42" y="48" width="156" height="158" rx="14" fill="#000" fill-opacity=".6" filter="url(#pshadow)"/>
-<rect id="ptint" inkscape:label="tint" x="36" y="36" width="168" height="168" rx="14" fill="#0f151b" fill-opacity="0.64"/>
+<rect id="ptint" inkscape:label="tint" x="36" y="36" width="168" height="168" rx="14" fill="#111314" fill-opacity="0.64"/>
 <rect id="pbodyfill" inkscape:label="body" x="36" y="36" width="168" height="168" rx="14" fill="url(#pbody)"/>
 <rect id="pliprect" inkscape:label="top lip" x="36" y="36" width="168" height="44" rx="14" fill="url(#plip)"/>
 <path id="phairline" inkscape:label="inner hairline" d="M45.8,37.6 H194.2" stroke="url(#phair)" stroke-width="1" fill="none"/>

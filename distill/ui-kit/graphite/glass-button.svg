@@ -12,7 +12,7 @@
 <linearGradient id="ghair" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".05"/><stop offset=".22" stop-color="#ffffff" stop-opacity=".42"/>
  <stop offset=".6" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Button">
-<rect id="gtint" inkscape:label="tint" x="0" y="0" width="80" height="40" rx="10" fill="#0f151b" fill-opacity="0.6"/>
+<rect id="gtint" inkscape:label="tint" x="0" y="0" width="80" height="40" rx="10" fill="#111314" fill-opacity="0.6"/>
 <rect id="gbodyfill" inkscape:label="body" x="0" y="0" width="80" height="40" rx="10" fill="url(#gbody)"/>
 <rect id="gliprect" inkscape:label="top lip" x="0" y="0" width="80" height="10" rx="10" fill="url(#glip)"/>
 <path id="ghairline" inkscape:label="inner hairline" d="M7.0,1.6 H73.0" stroke="url(#ghair)" stroke-width="1" fill="none"/>

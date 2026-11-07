@@ -12,7 +12,7 @@
 <linearGradient id="chair" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".05"/><stop offset=".22" stop-color="#ffffff" stop-opacity=".42"/>
  <stop offset=".6" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/></linearGradient></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Glass chip">
-<rect id="ctint" inkscape:label="tint" x="0" y="0" width="64" height="64" rx="10" fill="#0f151b" fill-opacity="0.56"/>
+<rect id="ctint" inkscape:label="tint" x="0" y="0" width="64" height="64" rx="10" fill="#111314" fill-opacity="0.56"/>
 <rect id="cbodyfill" inkscape:label="body" x="0" y="0" width="64" height="64" rx="10" fill="url(#cbody)"/>
 <rect id="cliprect" inkscape:label="top lip" x="0" y="0" width="64" height="10" rx="10" fill="url(#clip)"/>
 <path id="chairline" inkscape:label="inner hairline" d="M7.0,1.6 H57.0" stroke="url(#chair)" stroke-width="1" fill="none"/>
