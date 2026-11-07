@@ -19,12 +19,12 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.07"
          id="stop5" />
       <stop
          offset="1"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.02"
          id="stop7" />
     </linearGradient>
@@ -36,22 +36,22 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.68"
          id="stop10" />
       <stop
          offset=".3"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity=".09"
          id="stop12" />
       <stop
          offset=".75"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity=".05"
          id="stop14" />
       <stop
          offset="1"
-         stop-color="#6fe3ff"
+         stop-color="#a4ddf2"
          stop-opacity="0.7"
          id="stop16" />
     </linearGradient>
@@ -63,12 +63,12 @@
        y2="1">
       <stop
          offset="0"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0.1"
          id="stop19" />
       <stop
          offset="1"
-         stop-color="#e6f9ff"
+         stop-color="#e9eef0"
          stop-opacity="0"
          id="stop21" />
     </linearGradient>
@@ -109,7 +109,7 @@
        width="64"
        height="64"
        rx="10"
-       fill="#1b2e36"
+       fill="#1e2a30"
        fill-opacity="0.8" />
     <rect
        id="sbodyfill"
@@ -138,7 +138,7 @@
        width="64"
        height="64"
        rx="10"
-       fill="#6fe3ff"
+       fill="#a4ddf2"
        fill-opacity=".07" />
     <rect
        id="sline"
@@ -148,7 +148,7 @@
        height="63"
        rx="9.5"
        fill="none"
-       stroke="#6fe3ff"
+       stroke="#a4ddf2"
        stroke-opacity=".45" />
     <rect
        id="sedgerect"

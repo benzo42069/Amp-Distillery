@@ -3,7 +3,7 @@
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
  width="20" height="20" viewBox="0 0 20 20" version="1.1" inkscape:version="1.2.2" sodipodi:docname="check-off.svg">
 <title>Checkbox, off</title>
-<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<sodipodi:namedview id="namedview" pagecolor="#0f1214" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Checkbox off">
 <rect id="kbox" inkscape:label="box" x=".75" y=".75" width="18.5" height="18.5" rx="5.5" fill="#000" fill-opacity=".3" stroke="#fff" stroke-opacity=".32" stroke-width="1.2"/>

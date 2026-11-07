@@ -3,7 +3,7 @@
  xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
  width="64" height="40" viewBox="0 0 64 40" version="1.1" inkscape:version="1.2.2" sodipodi:docname="field-well-error.svg">
 <title>Field well, invalid (9-slice: 10)</title>
-<sodipodi:namedview id="namedview" pagecolor="#0b1117" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
+<sodipodi:namedview id="namedview" pagecolor="#0f1214" bordercolor="#666" inkscape:pagecheckerboard="true" inkscape:document-units="px"/>
 <defs></defs>
 <g inkscape:groupmode="layer" id="layer1" inkscape:label="Field well">
 <rect id="wellfill" inkscape:label="well" width="64" height="40" rx="8" fill="#000" fill-opacity=".5"/>

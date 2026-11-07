@@ -28,6 +28,7 @@ input[type=email]:focus, input[type=password]:focus, .signin input[type=text]:fo
 .signin .primary[type=submit] { margin-top: 8px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; }
 .linkish:hover { text-decoration: underline; }
+.signin p a { color: var(--accent); }
 .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .linkish.small { justify-self: center; color: var(--muted); }
 .pw-wrap { position: relative; }
