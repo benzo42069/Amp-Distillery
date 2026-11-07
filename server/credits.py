@@ -9,10 +9,61 @@ Rules that every function here follows:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
+import threading
+import time
 
 FREE_GRANT = 34_000
 CREDITS_PER_TEACHER = 1_000
 MIN_STEPS, MAX_STEPS = 100, 60_000
+
+
+# Free-grant abuse brakes (each new verified address is otherwise 34,000 credits of GPU time).
+GRANTS_PER_DAY = 40          # across the whole site; past it, new accounts wait for tomorrow
+GRANTS_PER_NETWORK_DAY = 3   # per IPv4 /24 or IPv6 /64, in memory (reset by a restart)
+# Throwaway-inbox providers. Not a complete list; it stops the scripted, low-effort kind.
+DISPOSABLE_DOMAINS = frozenset("""
+mailinator.com guerrillamail.com guerrillamail.net guerrillamail.org guerrillamailblock.com sharklasers.com
+grr.la pokemail.net spam4.me 10minutemail.com 10minutemail.net 10minutemail.co.uk 20minutemail.com
+temp-mail.org temp-mail.io tempmail.com tempmail.net tempmailo.com tempmail.plus tempr.email
+throwawaymail.com trashmail.com trashmail.net trashmail.de trashmail.io yopmail.com yopmail.fr yopmail.net
+getnada.com nada.email dispostable.com maildrop.cc mailnesia.com mintemail.com mohmal.com mytemp.email
+emailondeck.com fakeinbox.com fakemail.net fake-mail.net mailcatch.com mailpoof.com moakt.com
+burnermail.io spambox.us spamgourmet.com mailsac.com inboxkitten.com tempinbox.com discard.email
+discardmail.com discardmail.de emailfake.com emailtemporanea.net crazymailing.com mail.tm mail.gw
+1secmail.com 1secmail.net 1secmail.org esiix.com wwjmp.com xojxe.com yoggm.com kzccv.com qiott.com
+dropmail.me 10mail.org emltmp.com spymail.one firemailbox.club tmpmail.org tmpmail.net tmails.net
+mailtemp.info tempmailaddress.com easytrashmail.com mailforspam.com spamfree24.org jetable.org
+mytrashmail.com mt2015.com thankyou2010.com trash-mail.com wegwerfmail.de wegwerfmail.net einrot.com
+byom.de mailexpire.com incognitomail.org anonbox.net armyspy.com cuvox.de dayrep.com einrot.de
+fleckens.hu gustr.com jourrapide.com rhyta.com superrito.com teleworm.us
+""".split())
+_net_grants: dict[str, list[float]] = {}
+_net_lock = threading.Lock()
+
+
+def _network(ip: str | None) -> str | None:
+    try:
+        a = ipaddress.ip_address((ip or "").split("/")[0])
+    except ValueError:
+        return None
+    return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 64}", strict=False))
+
+
+def _network_allows(net: str | None, take: bool) -> bool:
+    """Whether this network has a free grant left today; take=True uses one up."""
+    if net is None:
+        return True
+    now = time.time()
+    with _net_lock:
+        recent = [s for s in _net_grants.get(net, []) if now - s < 86400]
+        ok = len(recent) < GRANTS_PER_NETWORK_DAY
+        if ok and take:
+            recent.append(now)
+        _net_grants[net] = recent
+        if len(_net_grants) > 50_000:  # bounded memory
+            _net_grants.pop(next(iter(_net_grants)))
+        return ok
 
 
 def run_cost(steps: int, teachers: int) -> int:
@@ -55,8 +106,9 @@ def add_entry(c, user_id: str | None, amount: int, kind: str, key: str, run_id=N
     return row is not None
 
 
-def ensure_profile(db, user_id: str, email: str | None) -> dict:
-    """Create the profile on first sign-in, and pay the free grant once the email is verified.
+def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None) -> dict:
+    """Create the profile on first sign-in, and pay the free grant once the email is verified,
+    unless an abuse brake says no (throwaway inbox, too many from one network, or today's budget).
 
     Returns {profile, balance, granted_now, grant_note}."""
     with db.tx() as c:
@@ -73,6 +125,15 @@ def ensure_profile(db, user_id: str, email: str | None) -> dict:
                 note = "Sign in with an email address to get your free credits."
             elif user["email_confirmed_at"] is None:
                 note = "Confirm your email address to get your free credits."
+            elif normalize_email(user["email"]).partition("@")[2] in DISPOSABLE_DOMAINS:
+                note = "Free credits need a permanent email address, not a throwaway inbox."
+                c.execute("update profiles set free_grant_given = true where user_id = %s", (user_id,))
+                prof["free_grant_given"] = True
+            elif c.execute("select count(*) as n from free_grants where created_at > now() - interval '1 day'"
+                           ).fetchone()["n"] >= GRANTS_PER_DAY:
+                note = "Today's free credits have all been given out. Check back tomorrow."  # retried later
+            elif not _network_allows(_network(ip), take=False):
+                note = "Free credits are limited per network each day. Check back tomorrow."  # retried later
             else:
                 fresh = c.execute("insert into free_grants (email_hash) values (%s) on conflict do nothing "
                                   "returning email_hash", (email_hash(user["email"]),)).fetchone()
@@ -81,6 +142,8 @@ def ensure_profile(db, user_id: str, email: str | None) -> dict:
                 else:
                     granted_now = add_entry(c, user_id, FREE_GRANT, "free_grant", f"grant:{user_id}",
                                             note="free credits for a new verified account")
+                    if granted_now:
+                        _network_allows(_network(ip), take=True)
                 c.execute("update profiles set free_grant_given = true where user_id = %s", (user_id,))
                 prof["free_grant_given"] = True
         return dict(profile=prof, balance=balance(c, user_id), granted_now=granted_now, grant_note=note)

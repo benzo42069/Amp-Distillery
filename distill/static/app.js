@@ -105,12 +105,17 @@ function renderLibrary() {
   const list = $("#libList");
   list.replaceChildren();
   for (const [pack, items] of groups) {
-    const isOpen = words.length > 0 || openPacks.has(pack);
+    // A single folder (the hosted site's "Your uploads") starts open, so new uploads are visible.
+    const isOpen = words.length > 0 || openPacks.has(pack) || (groups.size === 1 && !openPacks.has("\0closed:" + pack));
     const wrap = el("div", { class: "pack" + (isOpen ? " open" : "") });
     wrap.append(
       el("button", {
         type: "button", "aria-expanded": String(isOpen),
-        onclick: () => { openPacks.has(pack) ? openPacks.delete(pack) : openPacks.add(pack); renderLibrary(); },
+        onclick: () => {
+          if (groups.size === 1) { const k = "\0closed:" + pack; openPacks.has(k) ? openPacks.delete(k) : openPacks.add(k); }
+          else openPacks.has(pack) ? openPacks.delete(pack) : openPacks.add(pack);
+          renderLibrary();
+        },
       }, el("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, pack), el("span", { class: "n" }, items.length), icon("chevron")),
     );
     const box = el("div", { class: "pack-items" });
@@ -226,7 +231,7 @@ function validate() {
   else if (new Set(labels).size !== labels.length) problem = "Each label must be different.";
   else if (S.picked.every((p) => p.weight === 0)) problem = "Turn at least one slider up.";
   else if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$/.test($("#runName").value.trim())) problem = "Give the run a name.";
-  else if (S.runs.some((r) => r.name === $("#runName").value.trim())) problem = "That name is already used.";
+  else if (S.runs.some((r) => r.name === $("#runName").value.trim())) problem = `That name is already used. Try “${freeName($("#runName").value.trim())}”.`;
   else if (S.running && !HOSTED) problem = `“${S.running}” is training. Train unlocks when it ends.`;
   else if (HOSTED && S.runs.filter((r) => r.status === "queued").length >= 2) problem = "Two runs are already waiting. Train unlocks when one starts.";
   else if (HOSTED && window.distillBalance && window.distillBalance() != null && window.distillBalance() < runCost(+$("#steps").value, S.picked.length)) problem = "Not enough credits for this run. Buy more, or use fewer steps or models.";
@@ -240,7 +245,60 @@ function validate() {
   if (!msg.classList.contains("ok") || problem) {
     msg.textContent = problem;
     msg.className = "msg" + (problem && S.picked.length ? (waiting ? " wait" : " err") : "");
+    // Hosted: say what the balance will be, so the cost on the button isn't a surprise.
+    const bal = HOSTED && window.distillBalance ? window.distillBalance() : null;
+    if (!problem && S.picked.length && bal != null) {
+      const left = bal - runCost(+$("#steps").value, S.picked.length);
+      msg.textContent = `You'll have ${left.toLocaleString("en-US")} credits left. Unused steps come back.`;
+    }
   }
+}
+
+// A run that ends while the dashboard is in the background says so in the tab title (U8),
+// until the tab is looked at again.
+const baseTitle = document.title;
+function noteFinished(before, after) {
+  if (!before.length) return;
+  const was = new Map(before.map((r) => [r.name, r.live]));
+  const ended = after.find((r) => was.get(r.name) && !r.live);
+  if (!ended || !document.hidden) return;
+  document.title = ended.phase === "done" ? `✓ ${ended.name} is done` : `${ended.name}: ${ended.phase}`;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = baseTitle; });
+
+// The run name with " 2", " 3"… added until it's free.
+function freeName(n) {
+  const used = new Set(S.runs.map((r) => r.name));
+  const base = n.replace(/ \d+$/, "").slice(0, 60);
+  let c = n, i = 2;
+  while (used.has(c)) c = `${base} ${i++}`;
+  return c;
+}
+
+// U7: load a finished run's recipe back into the builder, with a new name.
+function trainAgain(d) {
+  const recipe = d.recipe || {};
+  const picked = [];
+  for (const t of recipe.teachers || []) {
+    const id = t.file || t.path;
+    const row = S.library.find((r) => r.path === id || r.path === t.path);
+    if (row) picked.push({ path: row.path, file: row.file, label: t.label, auto: false, weight: Math.max(0, Math.min(100, Math.round(t.weight ?? 50))) });
+  }
+  const m = $("#trainMsg");
+  if (!picked.length) { m.textContent = "The models from that run aren't in your library any more."; m.className = "msg err"; return; }
+  S.picked = picked.slice(0, MAX_MODELS);
+  if ($("#calib")) $("#calib").value = recipe.calibrate_input_dbu ?? "";
+  for (const [id, v] of [["student", recipe.student], ["steps", recipe.steps], ["input", recipe.input], ["valInput", recipe.validation_input]]) {
+    const e = document.getElementById(id);
+    if (e && v != null && [...(e.options || [{ value: String(v) }])].some((o) => o.value === String(v))) e.value = String(v);
+  }
+  $("#runName").value = freeName(`${d.summary.name} 2`);
+  S.nameTouched = true;
+  renderLibrary();
+  renderBlend();
+  validate();
+  if (picked.length < (recipe.teachers || []).length) { m.textContent = "Some models from that run aren't in your library any more; the rest are loaded."; m.className = "msg wait"; }
+  document.getElementById("runName")?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 const MONITOR_FEATURES = "popup,width=1280,height=780";
@@ -269,6 +327,7 @@ async function train() {
     S.selected = body.name;
     S.nameTouched = false;
     await refreshRuns();
+    autoName();  // the name just used is taken now
     await refreshDetail();
   } catch (e) {
     if (mon) mon.close();
@@ -284,6 +343,7 @@ async function train() {
 async function refreshRuns() {
   try {
     const j = await api("/api/runs");
+    noteFinished(S.runs, j.runs);
     S.runs = j.runs;
     S.running = j.running;
   } catch { return; }
@@ -332,7 +392,7 @@ async function refreshDetail() {
   if (!S.selected) return;
   let d;
   try { d = await api(`/api/runs/${encodeURIComponent(S.selected)}`); } catch { return; }
-  const key = JSON.stringify([d.summary.phase, d.summary.live, d.summary.queue_position, d.summary.stop_requested, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
+  const key = JSON.stringify([d.summary.phase, d.summary.live, d.summary.queue_position, d.summary.stop_requested, d.summary.gpu_busy, d.files, d.progress && d.progress.step, d.progress && d.progress.rendered, d.log.length]);
   if (key === lastDetailKey && S.detail && S.detail.summary.name === d.summary.name) return;
   lastDetailKey = key;
   const keepBlender = S.detail && S.detail.summary.name === d.summary.name ? captureBlender() : null;
@@ -360,6 +420,7 @@ function renderDetail(d, keepBlender) {
   const fileUrl = (f) => HOSTED ? (d.urls || {})[f] : `/files/${encodeURIComponent(s.name)}/${encodeURIComponent(f)}`;
   // The point of the whole flow: when a run has a .nam, downloading it is the primary action.
   if (!s.live && nams.length) btns.prepend(el("a", { class: "primary", href: fileUrl(nams[0]), download: nams[0] }, icon("download"), `Download ${nams[0]}`));
+  if (!s.live && (recipe.teachers || []).length) btns.append(el("button", { type: "button", class: "ghost", onclick: () => trainAgain(d) }, icon("blend"), "Train again"));
   if (!s.live && !HOSTED) btns.append(el("button", { type: "button", class: "ghost", onclick: reveal }, icon("folder"), "Show in Finder"));
   head.append(btns);
   kids.push(head);
@@ -379,6 +440,9 @@ function renderDetail(d, keepBlender) {
     } else if (s.phase === "queued" && s.waiting_on) {
       left = `Waiting for your run "${s.waiting_on}" to finish. This one starts right after.`;
       right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;
+    } else if (s.phase === "queued" && s.gpu_busy) {
+      left = "GPUs are busy right now. We'll keep trying; your credits stay held, not spent.";
+      right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;
     } else if (s.phase === "queued") {
       left = `Waiting for a GPU: number ${s.queue_position || 1} in line` + (s.wait_s ? `, about ${fmtMin(s.wait_s)}` : "");
       right = `${(s.credits || 0).toLocaleString("en-US")} credits held`;
@@ -391,11 +455,15 @@ function renderDetail(d, keepBlender) {
     } else if (s.phase === "stopped") {
       left = "This run was stopped before it finished.";
     } else {
-      left = "Starting…";
+      left = HOSTED ? "Getting a GPU (usually under 2 minutes). Credits are only charged for steps trained." : "Starting…";
     }
     kids.push(el("div", { class: "progress" },
       el("div", { class: "bar" }, el("div", { style: `width:${Math.round(frac * 100)}%` })),
       el("div", { class: "line" }, el("span", {}, left), el("span", {}, right))));
+  }
+
+  if (s.phase === "done" && s.timed_out) {
+    kids.push(el("div", { class: "msg wait" }, `Hit its time limit at ${(s.steps_done || 0).toLocaleString()} of ${(s.steps || recipe.steps || 0).toLocaleString()} steps (a slower GPU than usual). The unused steps were refunded.`));
   }
 
   // Stats + chart

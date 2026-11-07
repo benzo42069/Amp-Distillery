@@ -1035,9 +1035,26 @@ function renderLog(text) {
   if (followLog) logEl.scrollTop = logEl.scrollHeight;
 }
 
+const ENDED = new Set(["done", "failed", "stopped", "cancelled"]);
+let wasLive = false, notify = false;
+
 function renderHud(d) {
   const s = d.summary, p = d.progress || {};
-  document.title = `${s.name}: Distill Monitor`;
+  const ended = !s.live && ENDED.has(s.phase);
+  // A finished run says so in the tab title, so it's visible from another tab.
+  document.title = !ended ? `${s.name}: Distill Monitor` : s.phase === "done" ? `✓ ${s.name} is done` : `${s.name}: ${s.phase}`;
+  if (ended && wasLive && notify && "Notification" in window && Notification.permission === "granted") {
+    new Notification(s.phase === "done" ? `${s.name} is done` : `${s.name} ${s.phase}`, { body: s.phase === "done" ? "Your model is ready to download." : "Open the monitor for details." });
+  }
+  wasLive = !!s.live || s.phase === "queued";
+  const nam = Object.keys(d.urls || {}).find((n) => n.endsWith(".nam"));
+  $("dlBtn").hidden = !nam;
+  // Signed links last an hour and polling stops when a run ends, so fetch a fresh one on click.
+  $("dlBtn").onclick = nam ? async () => {
+    try { location.href = (await getJSON(`/api/runs/${encodeURIComponent(runName)}`)).urls[nam]; }
+    catch { $("center").textContent = "Couldn't get the download link. Try again in a moment."; }
+  } : null;
+  $("notifyBtn").hidden = ended || !("Notification" in window) || Notification.permission === "denied";
   $("title").replaceChildren(s.name, Object.assign(document.createElement("small"), { textContent: d.recipe ? `${d.recipe.mode} · ${d.recipe.student}` : "" }));
   const phase = s.phase === "queued" ? "queued" : s.live ? p.phase || "starting" : s.phase;
   $("phase").textContent = { queued: "Queued", starting: "Starting", rendering: "Rendering amps", training: "Training", exporting: "Exporting", done: "Finished", stopped: "Stopped", failed: "Failed" }[phase] || phase;
@@ -1056,7 +1073,9 @@ function renderHud(d) {
       s.phase === "queued" && s.waiting_on ? `Waiting for your run "${s.waiting_on}" to finish. This one starts right after.` :
       s.phase === "queued" ? `Waiting for a GPU: number ${s.queue_position || 1} in line…` :
       s.live && !p.phase ? "Starting on a GPU. The first snapshot appears once training begins…" :
-      s.live ? "Waiting for the first snapshot…" : "This run has no snapshots (it was trained before the monitor existed).";
+      s.live ? "Waiting for the first snapshot…" :
+      s.phase === "done" ? "This run has no snapshots to replay (it's older than the monitor, or its files were cleared after 30 days)." :
+      "This run stopped before training began, so there's nothing to replay.";
   }
 }
 
@@ -1067,9 +1086,12 @@ async function pickRun() {
 }
 
 // Snapshots and live frames are polled every second; the run's details (HUD, log) every third.
-let ticks = 0, runLive = false, busy = false;
+// Once the run has ended and its last snapshots are in, polling stops: only the replay of the
+// final live frames keeps going, locally.
+let ticks = 0, runLive = false, runEnded = false, finalFetched = false, gone = false, busy = false;
 async function tick() {
-  if (busy) return; // a slow response: don't stack requests
+  if (busy || gone) return; // a slow response: don't stack requests
+  if (finalFetched) { if (live && !livePlaying()) endLive(); return; }
   busy = true;
   try {
     if (!runName) {
@@ -1082,6 +1104,7 @@ async function tick() {
       renderHud(d);
       renderLog(d.log || "");
       runLive = !!d.summary.live;
+      runEnded = !runLive && ENDED.has(d.summary.phase);
     }
     const liveQ = runLive && haveTarget ? `&live_after=${liveStep}` : "";
     const sn = await getJSON(`/api/runs/${enc}/snapshots?after=${haveTarget ? lastStep : -1}${liveQ}`);
@@ -1098,8 +1121,14 @@ async function tick() {
       const last = snaps[snaps.length - 1];
       if (last && !live) showFrontEsr(last.esr);
     }
+    if (runEnded) finalFetched = true;
   } catch (e) {
-    $("center").textContent = "Lost connection to the dashboard. Is it still running?";
+    if (e.message === "404") {
+      gone = true;
+      $("center").textContent = `No run called "${runName}". It may have been deleted, or the link is mistyped.`;
+    } else {
+      $("center").textContent = window.DISTILL_HOSTED ? "Reconnecting…" : "Lost connection to the dashboard. Is it still running?";
+    }
   } finally {
     busy = false;
   }
@@ -1121,6 +1150,13 @@ function backToDashboard() {
   if (!window.closed) location.href = window.DISTILL_HOSTED ? "/app" : "/";
 }
 $("backBtn").addEventListener("click", backToDashboard);
+
+$("notifyBtn").addEventListener("click", async () => {
+  if (!notify && Notification.permission !== "granted") await Notification.requestPermission();
+  notify = !notify && Notification.permission === "granted";
+  $("notifyBtn").setAttribute("aria-pressed", String(notify));
+  $("notifyBtn").querySelector(".lbl").textContent = notify ? "We'll notify you" : "Notify me";
+});
 
 // The training log lives in a drawer, closed by default so the scene gets the whole window.
 const drawer = $("drawer"), logBtn = $("logBtn");

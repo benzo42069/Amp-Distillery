@@ -67,17 +67,17 @@
             <input id="runName" type="text" maxlength="64" placeholder="my-blend" aria-describedby="trainMsg">
           </div>
         </div>
+        <div class="field di-field">
+          <label for="valInput">Hear it with your own playing (optional)</label>
+          <input id="valInput" type="text" placeholder="~/Desktop/my-guitar-di.wav">
+          <p class="explain">A DI is a dry recording of your guitar, straight from the interface, as a WAV (44.1 to 192 kHz). The previews and scores then use your playing. The model never trains on it.</p>
+        </div>
         <details class="advanced">
           <summary>Advanced<span class="i i-chevron" aria-hidden="true"></span></summary>
           <div class="field">
             <label for="input">Training signal</label>
             <input id="input" type="text" placeholder="">
             <p class="explain">Leave empty to use the bundled Training Signal.</p>
-          </div>
-          <div class="field">
-            <label for="valInput">Test with your guitar DI (optional)</label>
-            <input id="valInput" type="text" placeholder="~/Desktop/training-guitar.wav">
-            <p class="explain">A WAV (44.1 to 192 kHz) the model never trains on. Scores and previews then use real playing.</p>
           </div>
           <div class="field">
             <label for="calib">Input calibration, dBu (optional)</label>

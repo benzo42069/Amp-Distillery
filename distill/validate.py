@@ -15,6 +15,8 @@ import struct
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from .shaping import DEFAULT_CROSSOVERS, MAX_DRIVE_DB
 from .shares import MAX_TEACHERS
 
@@ -152,20 +154,27 @@ def check_di(path: str | Path) -> None:
         head = f.read(12)
         if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
             raise ValueError(f"{p.name} is not a WAV file.")
-        fmt, data_bytes = None, None
+        fmt, data_bytes, data_at = None, None, 0
+        # Walk every chunk: the reader (audio.py) uses the last fmt and data chunks it finds, so a
+        # file with two of either could pass here and decode as something else on the GPU.
         while True:
             h = f.read(8)
             if len(h) < 8:
                 break
             cid, n = h[:4], struct.unpack("<I", h[4:])[0]
+            if cid in (b"fmt ", b"data") and (fmt if cid == b"fmt " else data_bytes) is not None:
+                raise ValueError(f"{p.name}'s header is damaged; re-export it from your DAW.")
             if cid == b"fmt ":
                 fmt = f.read(min(n, 64))
                 f.seek(n - len(fmt) + (n & 1), 1)
             elif cid == b"data":
-                data_bytes = min(n, size)
-                break
+                data_at = f.tell()
+                data_bytes = max(0, min(n, size - data_at))  # a header can claim more than the file holds
+                f.seek(n + (n & 1), 1)
             else:
                 f.seek(n + (n & 1), 1)
+            if f.tell() >= size:
+                break
     if fmt is None or len(fmt) < 16 or data_bytes is None:
         raise ValueError(f"{p.name} is missing its format or audio data.")
     tag, channels, rate, _, align, bits = struct.unpack("<HHIIHH", fmt[:16])
@@ -177,5 +186,20 @@ def check_di(path: str | Path) -> None:
         raise ValueError(f"{p.name} is {rate} Hz; it must be between 44.1 and 192 kHz.")
     if (tag, bits) not in ((1, 16), (1, 24), (1, 32), (3, 32), (3, 64)):
         raise ValueError(f"{p.name} must be 16, 24 or 32-bit PCM, or 32/64-bit float.")
-    if align == 0 or data_bytes // align > MAX_DI_SECONDS * rate:
+    # The reader steps through the data by the frame size, so a header whose block size doesn't
+    # match its channels and bits decodes wrongly (or not at all) on the GPU, after we've paid for it.
+    if align != channels * bits // 8:
+        raise ValueError(f"{p.name}'s header is damaged; re-export it from your DAW.")
+    if data_bytes // align > MAX_DI_SECONDS * rate:
         raise ValueError(f"{p.name} is longer than {MAX_DI_SECONDS // 60} minutes.")
+    if data_bytes < align:
+        raise ValueError(f"{p.name} has no audio in it.")
+    if tag == 3:  # float: some plugins write NaN or Inf on overload, which would poison training
+        frames = data_bytes // align
+        x = np.memmap(p, dtype="<f4" if bits == 32 else "<f8", mode="r", offset=data_at, shape=(frames * channels,))
+        try:
+            for i in range(0, len(x), 1 << 20):
+                if not np.isfinite(x[i:i + (1 << 20)]).all():
+                    raise ValueError(f"{p.name} has broken samples (NaN or infinity); re-export it from your DAW.")
+        finally:
+            del x

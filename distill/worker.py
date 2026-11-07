@@ -230,6 +230,20 @@ class Relay(threading.Thread):
         self.tick()  # final state
 
 
+
+URL_QUERY_RE = re.compile(r"\?[^\s'\"]*")
+
+
+def redact(text: str) -> str:
+    """Drop query strings (signed-URL tokens) from text bound for logs or the API."""
+    return URL_QUERY_RE.sub("?…", text)
+
+
+def _last_step(run_dir: Path) -> int:
+    """The last step trained, from progress.json (the report's log ends at the last evaluation)."""
+    step = (_read_json(run_dir / "progress.json") or {}).get("step")
+    return step if isinstance(step, int) and not isinstance(step, bool) and step > 0 else 0
+
 def _read_json(p: Path):
     try:
         return json.loads(p.read_text())
@@ -305,7 +319,7 @@ def run_job(job: dict) -> dict:
         report = _read_json(run_dir / "report.json") or {}
         log = report.get("log") or []
         result.update(best_val_esr=report.get("best_mean_val_esr"),
-                      steps_done=log[-1]["step"] if log else 0,
+                      steps_done=max(log[-1]["step"] if log else 0, _last_step(run_dir)),
                       stopped=relay.stop_requested and not result["timed_out"])
         files = sorted({p for pat in OUTPUTS for p in run_dir.glob(pat)})
         if not any(p.suffix == ".nam" for p in files):
@@ -324,9 +338,10 @@ def run_job(job: dict) -> dict:
     except JobError as e:
         result["error"] = str(e)
     except Exception as e:  # our bug or the platform's; keep the detail for the logs
-        print(f"job {run_id} failed: {e!r}", flush=True)
+        detail = redact(repr(e))  # an error that quotes a signed URL must not leak its token
+        print(f"job {run_id} failed: {detail}", flush=True)
         result["error"] = "Something went wrong on our side."
-        result["internal_error"] = repr(e)[:500]
+        result["internal_error"] = detail[:500]
     finally:
         result["seconds"]["total"] = round(time.time() - t0, 1)
         result["log_tail"] = _tail(log_path, 40)

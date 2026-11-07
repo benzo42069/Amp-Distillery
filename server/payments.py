@@ -151,7 +151,7 @@ def _valid_user(c, uid: str | None) -> str | None:
 RETRY = ("no such user", "unknown variant", "not paid", "refund without", "partial refund without")
 
 
-def apply(db, packs: list[Pack], ev: Event, raw: dict, accept_test: bool) -> str:
+def apply(db, packs: list[Pack], ev: Event, raw: dict, accept_test: bool, testers=frozenset()) -> str:
     """Store the event once and change the ledger if it calls for it. Returns what happened."""
     if ev.name not in ("order_created", "order_refunded") or not ev.order_id:
         return "ignored"
@@ -173,18 +173,21 @@ def apply(db, packs: list[Pack], ev: Event, raw: dict, accept_test: bool) -> str
              credits, ev.status, json.dumps(raw))).fetchone()
         if pay is None:
             return "duplicate"
-        result = _apply(c, pack, credits, ev, uid, pay["id"], accept_test)
+        result = _apply(c, pack, credits, ev, uid, pay["id"], accept_test, testers)
         retry = result.startswith(RETRY)
         c.execute("update payments set outcome = %s, result = %s where id = %s",
                   ("retry" if retry else "done", result, pay["id"]))
         return result
 
 
-def _apply(c, pack, credits, ev: Event, uid, pay_id, accept_test) -> str:
+def _apply(c, pack, credits, ev: Event, uid, pay_id, accept_test, testers=frozenset()) -> str:
     if ev.test_mode and not accept_test:
         return "test event ignored"
     if uid is None:
         return "no such user"
+    if ev.test_mode and uid not in testers:
+        # Lemon Squeezy's test card is public: a test order only counts for the owner's test accounts.
+        return "test event from a non-tester ignored"
     kp = ev.key_prefix
     if ev.name == "order_created":
         if ev.status != "paid":

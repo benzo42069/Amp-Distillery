@@ -2,6 +2,7 @@
 // - Every /api/ call gets the signed-in user's token; no session sends them to sign in.
 // - Adds the credits pill, sign-out, an upload area, and DI pickers in place of file paths.
 // It is a classic script so fetch is wrapped before the dashboard's first request.
+window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load after this script
 (function () {
   "use strict";
   const realFetch = window.fetch.bind(window);
@@ -69,7 +70,7 @@
     if (!bar) return;
     bar.classList.add("hosted");
     bar.append(h("span", { class: "who" },
-      h("a", { id: "who", class: "ghost-link", href: "/account.html", title: "Your account" }, "Account"),
+      h("a", { id: "who", class: "account-pill", href: "/account.html", title: "Your account" }, "Account"),
       h("a", { class: "credits-pill", id: "credits", href: "/credits.html", title: "Buy credits" }, "…"),
       h("button", { class: "ghost", type: "button", onclick: async () => (await auth()).signOut() }, "Sign out")));
   }
@@ -92,7 +93,7 @@
     sel.value = dis.some((d) => d.id === keep) ? keep : "";
   }
   // Opens the same file picker as the upload zone, from next to a DI picker.
-  const diButton = () => h("button", { type: "button", class: "ghost", onclick: () => $("#uploadPicker")?.click() }, "Upload a DI");
+  const diButton = (text = "Upload a DI") => h("button", { type: "button", class: "ghost", onclick: () => $("#uploadPicker")?.click() }, text);
   function diPickers() {
     for (const [id, empty] of [["input", "Training Signal (recommended)"], ["valInput", "None"]]) {
       const old = document.getElementById(id);
@@ -102,7 +103,8 @@
       fillDiSelect(sel, empty);
     }
     const help = document.querySelector("#valInput")?.closest(".field")?.querySelector(".explain");
-    if (help) help.replaceChildren("A WAV of your playing (44.1 to 192 kHz, mono or stereo). The model never trains on it; scores and previews use it. ", diButton());
+    if (help) help.replaceChildren("A DI is a dry recording of your guitar, straight from the interface (WAV, 44.1 to 192 kHz). "
+      + "The previews then play your blend with your own playing. The model never trains on it. ", diButton("Upload your playing (WAV)"));
     const sig = document.querySelector("#input")?.closest(".field")?.querySelector(".explain");
     if (sig) sig.replaceChildren("Or use your own reamp signal (WAV, 44.1 to 192 kHz). ", diButton());
   }
@@ -144,25 +146,31 @@
     if (m) { m.textContent = text; m.className = "msg" + (cls ? " " + cls : ""); }
   }
 
+  // Every file is tried, even after one is refused; the summary says what happened to each.
   async function uploadFiles(files) {
     const list = [...files];
-    let ok = 0;
+    const done = [], same = [], refused = [];
     for (const [i, f] of list.entries()) {
       const ext = f.name.toLowerCase().split(".").pop();
-      if (ext !== "nam" && ext !== "wav") { say(`${f.name}: only .nam captures and .wav DIs.`, "err"); continue; }
+      if (ext !== "nam" && ext !== "wav") { refused.push(`${f.name}: only .nam captures and .wav DIs`); continue; }
       say(`Uploading ${i + 1} of ${list.length}: ${f.name}…`);
       const body = new FormData();
       body.append("kind", ext === "nam" ? "teacher" : "di");
       body.append("file", f);
-      try { await getJSON("/api/uploads", { method: "POST", body }); ok++; }
-      catch (e) { say(e.message, "err"); return finish(ok); }
+      try {
+        const r = await getJSON("/api/uploads", { method: "POST", body });
+        if (r.duplicate) same.push(r.existing_name && r.existing_name !== f.name
+          ? `${f.name} is already in your library as ${r.existing_name}` : `${f.name} was already uploaded`);
+        else done.push(f.name);
+      } catch (e) { refused.push(e.message.replace(/\.$/, "")); }
     }
-    finish(ok);
-  }
-  async function finish(ok) {
     await refreshUploads().catch(() => {});
     if (window.distillReloadLibrary) await window.distillReloadLibrary();
-    if (ok) say(`Uploaded ${ok} file${ok === 1 ? "" : "s"}.`, "ok");
+    const parts = [];
+    if (done.length) parts.push(`Uploaded ${done.length} file${done.length === 1 ? "" : "s"}.`);
+    if (same.length) parts.push(same.join("; ") + ".");
+    if (refused.length) parts.push(`${refused.length} refused: ${refused.join("; ")}.`);
+    say(parts.join(" "), refused.length ? "err" : "ok");
   }
 
   function uploadZone() {
@@ -177,7 +185,7 @@
       ondragleave: () => zone.classList.remove("over"),
       ondrop: (e) => { e.preventDefault(); zone.classList.remove("over"); uploadFiles(e.dataTransfer.files); } },
       h("span", { class: "i i-add", "aria-hidden": "true" }),
-      h("span", {}, h("b", {}, "Upload captures or DIs"), h("br"), ".nam files you own, or DI .wav files (44.1 to 192 kHz)"));
+      h("span", {}, h("b", {}, "Upload captures or DIs"), h("br"), ".nam files you own, or a DI .wav (a dry recording of your guitar, used to preview the blend)"));
     const manage = h("details", { class: "upload-manage" }, h("summary", {}, h("span", { id: "uploadUsed" }, ""), " · manage"),
       h("div", { id: "uploadList", class: "upload-list" }));
     lib.querySelector(".lib-controls").before(h("div", { class: "uploads" }, zone, picker,

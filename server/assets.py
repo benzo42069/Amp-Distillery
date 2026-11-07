@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi.responses import HTMLResponse
 from starlette.responses import FileResponse
@@ -54,6 +55,8 @@ class VersionedFiles(StaticFiles):
                 if key not in self.pages:
                     self.pages[key] = stamp(Path(key).read_text(), self.v)
                 return HTMLResponse(self.pages[key], headers=PAGE_HEADERS)
-            if b"v=" in scope.get("query_string", b""):
-                r.headers.update(VERSIONED_HEADERS)
+            v = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [None])[0]
+            if v is not None:
+                # Only the current version is immutable; a stale or made-up ?v= must not stick for a year.
+                r.headers.update(VERSIONED_HEADERS if v == self.v else {"Cache-Control": "no-cache"})
         return r

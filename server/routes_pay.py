@@ -14,7 +14,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import credits as C
 from . import payments as P
-from .auth import User
+from .auth import User, bearer
+from .ratelimit import client_ip
 
 MAX_WEBHOOK_BODY = 1024 * 1024
 
@@ -31,24 +32,33 @@ def register(app, s, current_user) -> None:
             s.payments = P.from_settings(st)
         return s.payments
 
-    def can_sell() -> bool:
+    def can_sell(user_id: str | None) -> bool:
+        if st.lemonsqueezy_test_mode and user_id not in st.test_buyers:
+            return False  # test mode: the public test card would hand out free credits
         return provider() is not None and bool(st.lemonsqueezy_api_key and st.lemonsqueezy_store_id)
 
+    def optional_user(request: Request) -> str | None:
+        try:
+            return s.verifier.verify(bearer(request)).id
+        except Exception:
+            return None
+
     @app.get("/api/packs")
-    def list_packs():
+    def list_packs(request: Request):
+        uid = optional_user(request) if st.lemonsqueezy_test_mode else None
         return dict(packs=[dict(key=p.key, credits=p.credits, price=p.price, available=p.available) for p in packs],
-                    on_sale=can_sell() and any(p.available for p in packs))
+                    on_sale=can_sell(uid) and any(p.available for p in packs))
 
     @app.post("/api/checkout")
-    def checkout(body: dict, user: User = Depends(current_user)):
+    def checkout(body: dict, request: Request, user: User = Depends(current_user)):
         s.limit("checkout", user.id)
         pack = next((p for p in packs if p.key == body.get("pack")), None)
         if pack is None or not pack.available:
             raise ValueError("That pack isn't on sale.")
-        if not can_sell():
-            raise HTTPException(503, "Buying credits isn't switched on yet.")
+        if not can_sell(user.id):
+            raise HTTPException(503, "Buying credits opens soon.")
         lp = provider()
-        C.ensure_profile(s.db, user.id, user.email)
+        C.ensure_profile(s.db, user.id, user.email, client_ip(request))
         try:
             url = lp.checkout(user.id, user.email, pack.variant_id, f"{st.public_url}/credits.html?thanks=1")
         except Exception as e:
@@ -80,7 +90,8 @@ def register(app, s, current_user) -> None:
         except (ValueError, AttributeError, TypeError):
             raise HTTPException(400, "bad payload") from None
         # Blocking database work runs in the thread pool, not on the event loop.
-        result = await run_in_threadpool(P.apply, s.db, packs, ev, payload, st.lemonsqueezy_test_mode)
+        result = await run_in_threadpool(P.apply, s.db, packs, ev, payload, st.lemonsqueezy_test_mode,
+                                         st.test_buyers)
         alert = "ALERT " if result.startswith(P.RETRY) else ""
         print(f"{alert}webhook {ev.event_key}: {result}", flush=True)
         return dict(ok=True, result=result)

@@ -6,12 +6,22 @@
 """
 from __future__ import annotations
 
+import hmac
+from urllib.parse import urlsplit
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from . import ops as O
 from .auth import User
 from .ratelimit import client_ip
+
+# Largest body each path may send, checked from Content-Length before anything reads it, so
+# an unauthenticated caller can't make the 1 GB box buffer and parse 100 MB (Cloudflare's limit).
+# Uploads have their own limit (routes_runs.cap_upload_size); /_storage/ is local development only.
+BODY_LIMITS = (("/api/uploads", None), ("/worker/", 4 * 1024 * 1024), ("/webhooks/", 1024 * 1024),
+               ("/api/", 64 * 1024), ("/_storage/", None))
+PUBLIC_API = ("/api/config", "/api/packs")  # every other /api/ and /worker/ call needs a Bearer token
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -21,8 +31,65 @@ SECURITY_HEADERS = {
 }
 
 
+def body_refusal(request: Request) -> JSONResponse | None:
+    """A 401/411/413 for a request we won't read, or None."""
+    path = request.url.path
+    limit = next((n for prefix, n in BODY_LIMITS if path == prefix or path.startswith(prefix)), "none")
+    if limit == "none":
+        return None
+    if path.startswith(("/api/", "/worker/")) and path not in PUBLIC_API and \
+            not request.headers.get("authorization", "").lower().startswith("bearer "):
+        msg = "job token needed" if path.startswith("/worker/") else "Please sign in."
+        return JSONResponse({"detail": msg, "error": msg}, status_code=401)
+    if limit is None:
+        return None
+    raw = request.headers.get("content-length")
+    if raw is None:
+        if "transfer-encoding" in request.headers:  # a streamed body of unknown size
+            return JSONResponse({"detail": "Send a Content-Length."}, status_code=411)
+        return None
+    try:
+        n = int(raw)
+    except ValueError:
+        return JSONResponse({"detail": "Bad Content-Length."}, status_code=400)
+    if n > limit:
+        return JSONResponse({"detail": "Request too large."}, status_code=413)
+    return None
+
+
+def content_security_policy(supabase_url: str, public_url: str = "") -> str:
+    """Scripts only from this site (supabase-js is served from /static/vendor). Supabase is
+    reached for sign-in (fetch) and preview audio (signed storage links). Cloudflare injects
+    its Web Analytics beacon into every page, so its two hosts are allowed too. public_url is
+    where local storage's signed links point (development), which may not be the page's origin
+    (127.0.0.1 vs localhost)."""
+    origins = []
+    for u in (supabase_url, public_url):
+        parts = urlsplit(u.strip())
+        if parts.scheme in ("http", "https") and parts.netloc:
+            o = f"{parts.scheme}://{parts.netloc}"
+            if o not in origins:
+                origins.append(o)
+    supa = " ".join(origins)
+    beacon_js, beacon_api = "https://static.cloudflareinsights.com", "https://cloudflareinsights.com"
+    return "; ".join([
+        "default-src 'self'",
+        f"script-src 'self' {beacon_js}",
+        f"connect-src 'self' {supa} {beacon_api}".rstrip(),
+        f"media-src 'self' blob: {supa}".rstrip(),
+        "img-src 'self' data: blob:",
+        "style-src 'self' 'unsafe-inline'",  # inline style attributes set by the dashboard
+        "font-src 'self'",
+        "frame-ancestors 'none'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+    ])
+
+
 def register(app, s, current_user) -> None:
     https = s.settings.public_url.startswith("https://")
+    csp = content_security_policy(s.settings.supabase_url, s.settings.public_url)
 
     @app.middleware("http")
     async def limits_and_headers(request: Request, call_next):
@@ -35,11 +102,17 @@ def register(app, s, current_user) -> None:
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
+        response.headers.setdefault("Content-Security-Policy", csp)
         if https:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if path.startswith(("/api/", "/worker/")):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
+
+    @app.middleware("http")
+    async def refuse_unread_bodies(request: Request, call_next):
+        # Registered last, so it runs first: before the rate limits, routing and body parsing.
+        return body_refusal(request) or await call_next(request)
 
     @app.exception_handler(O.AccountBusy)
     async def busy(_, e):
@@ -67,6 +140,10 @@ def register(app, s, current_user) -> None:
         return dict(ok=True)
 
     @app.get("/healthz")
-    def healthz():
+    def healthz(request: Request):
         report, ok = O.health(s)
-        return JSONResponse(report, status_code=200 if ok else 503)
+        key = s.settings.health_key
+        if not (key and hmac.compare_digest(request.headers.get("x-health-key", ""), key)):
+            # Public: whether it's up, never how busy it is.
+            report = {k: report[k] for k in ("ok", "database", "dispatcher") if k in report}
+        return JSONResponse(report, status_code=200 if ok else 503, headers={"Cache-Control": "no-store"})

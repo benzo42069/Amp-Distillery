@@ -378,3 +378,4 @@ pre.log {
 }
 @media (max-width: 600px) { #pickHint { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.di-field { margin: 12px 0 4px; }

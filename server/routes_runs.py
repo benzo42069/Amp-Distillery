@@ -30,6 +30,7 @@ from pathlib import Path
 
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from distill import teachers as T
 from distill import validate as V
@@ -38,6 +39,7 @@ from . import credits as C
 from .assets import PAGE_HEADERS, stamp
 from . import runs as R
 from .auth import User
+from .ratelimit import client_ip
 from .storage import LocalStorage
 
 STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"
@@ -46,8 +48,8 @@ MAX_UPLOADS = 300
 UPLOAD_LIMIT = {"teacher": V.MAX_NAM_BYTES, "di": V.MAX_DI_BYTES}
 MAX_WORKER_BODY = 4 * 1024 * 1024
 MAX_PUT_BYTES = 60 * 1024 * 1024
-BOOT = ('<link rel="stylesheet" href="/site.css">\n<script>window.DISTILL_HOSTED = true;</script>\n'
-        '<script src="/hosted-boot.js"></script>\n')
+# No inline script (the CSP allows none): hosted-boot.js sets window.DISTILL_HOSTED itself.
+BOOT = '<link rel="stylesheet" href="/site.css">\n<script src="/hosted-boot.js"></script>\n'
 
 
 def _err(msg: str, code: int) -> JSONResponse:
@@ -61,6 +63,10 @@ def _page(name: str, before: str) -> str:
 
 
 MAX_UPLOAD_REQUEST = max(UPLOAD_LIMIT.values()) + 1024 * 1024  # the file plus form overhead
+# Checking a file parses it in memory (a 5 MB .nam becomes far more as Python objects), so only
+# this many are checked and stored at once; the rest wait briefly, then get "busy, try again".
+UPLOAD_SLOTS = threading.BoundedSemaphore(2)
+UPLOAD_WAIT_S = 20
 
 
 def register(app, s, current_user) -> None:
@@ -141,59 +147,67 @@ def register(app, s, current_user) -> None:
                     f.write(chunk)
             if n == 0:
                 raise ValueError(f"{name} is empty.")
-            info, duration = {}, None
+            if not UPLOAD_SLOTS.acquire(timeout=UPLOAD_WAIT_S):
+                raise HTTPException(503, "We're busy checking other uploads. Try again in a moment.")
             try:
-                if kind == "teacher":
-                    V.check_nam(p)
-                    info = {k: v for k, v in T.describe(p).items() if k != "path"}
-                else:
-                    V.check_di(p)
-                    duration = _wav_seconds(p)
-            except ValueError as e:
-                raise ValueError(str(e).replace(p.name, name)) from None
-            except Exception:
-                raise ValueError(f"{name} could not be read.") from None
-            sha = h.hexdigest()
-            C.ensure_profile(db, user.id, user.email)
-            upload_id = str(uuid.uuid4())
-            path = f"{user.id}/{upload_id}{ext}"
-            stale_path = None
-            with db.tx() as c:
-                prof = C.lock_profile(c, user.id)
-                same = c.execute("select id, validated, size, storage_path, created_at < now() - interval '10 minutes' as stale "
-                                 "from uploads where user_id = %s and kind = %s and sha256 = %s",
-                                 (user.id, kind, sha)).fetchone()
-                if same and same["validated"]:
-                    return dict(ok=True, id=str(same["id"]), duplicate=True)
-                if same and not same["stale"]:
-                    raise ValueError(f"{name} is already being uploaded.")
-                if same:  # left over from an upload that never finished
-                    c.execute("delete from uploads where id = %s", (same["id"],))
-                    stale_path = same["storage_path"]
-                    prof["storage_bytes"] = max(0, prof["storage_bytes"] - same["size"])
-                    c.execute("update profiles set storage_bytes = %s where user_id = %s",
-                              (prof["storage_bytes"], user.id))
-                count = c.execute("select count(*) as n from uploads where user_id = %s", (user.id,)).fetchone()["n"]
-                if count >= MAX_UPLOADS:
-                    raise ValueError(f"You can keep up to {MAX_UPLOADS} files. Delete some first.")
-                if prof["storage_bytes"] + n > QUOTA_BYTES:
-                    raise ValueError(f"That would go over your {QUOTA_BYTES // (1024 * 1024)} MB of storage. "
-                                     "Delete some uploads first.")
-                c.execute("insert into uploads (id, user_id, kind, name, sha256, size, storage_path, validated, "
-                          "duration_s, info) values (%s, %s, %s, %s, %s, %s, %s, false, %s, %s)",
-                          (upload_id, user.id, kind, name, sha, n, path, duration, json.dumps(info)))
-                c.execute("update profiles set storage_bytes = storage_bytes + %s where user_id = %s", (n, user.id))
-            if stale_path:
-                try:
-                    storage.delete("uploads", [stale_path])
-                except Exception:
-                    pass  # the orphan sweep (ops.py) gets it later
+                return _store_upload(user, kind, name, ext, p, h.hexdigest(), n, client_ip(request))
+            finally:
+                UPLOAD_SLOTS.release()
+
+    def _store_upload(user: User, kind: str, name: str, ext: str, p: Path, sha: str, n: int, ip: str) -> dict:
+        """Check the file at p, record it and store it. Runs holding an UPLOAD_SLOTS slot."""
+        info, duration = {}, None
+        try:
+            if kind == "teacher":
+                V.check_nam(p)
+                info = {k: v for k, v in T.describe(p).items() if k != "path"}
+            else:
+                V.check_di(p)
+                duration = _wav_seconds(p)
+        except ValueError as e:
+            raise ValueError(str(e).replace(p.name, name)) from None
+        except Exception:
+            raise ValueError(f"{name} could not be read.") from None
+        C.ensure_profile(db, user.id, user.email, ip)
+        upload_id = str(uuid.uuid4())
+        path = f"{user.id}/{upload_id}{ext}"
+        stale_path = None
+        with db.tx() as c:
+            prof = C.lock_profile(c, user.id)
+            same = c.execute("select id, name, validated, size, storage_path, created_at < now() - interval '10 minutes' as stale "
+                             "from uploads where user_id = %s and kind = %s and sha256 = %s",
+                             (user.id, kind, sha)).fetchone()
+            if same and same["validated"]:
+                return dict(ok=True, id=str(same["id"]), duplicate=True, existing_name=same["name"])
+            if same and not same["stale"]:
+                raise ValueError(f"{name} is already being uploaded.")
+            if same:  # left over from an upload that never finished
+                c.execute("delete from uploads where id = %s", (same["id"],))
+                stale_path = same["storage_path"]
+                prof["storage_bytes"] = max(0, prof["storage_bytes"] - same["size"])
+                c.execute("update profiles set storage_bytes = %s where user_id = %s",
+                          (prof["storage_bytes"], user.id))
+            count = c.execute("select count(*) as n from uploads where user_id = %s", (user.id,)).fetchone()["n"]
+            if count >= MAX_UPLOADS:
+                raise ValueError(f"You can keep up to {MAX_UPLOADS} files. Delete some first.")
+            if prof["storage_bytes"] + n > QUOTA_BYTES:
+                raise ValueError(f"That would go over your {QUOTA_BYTES // (1024 * 1024)} MB of storage. "
+                                 "Delete some uploads first.")
+            c.execute("insert into uploads (id, user_id, kind, name, sha256, size, storage_path, validated, "
+                      "duration_s, info) values (%s, %s, %s, %s, %s, %s, %s, false, %s, %s)",
+                      (upload_id, user.id, kind, name, sha, n, path, duration, json.dumps(info)))
+            c.execute("update profiles set storage_bytes = storage_bytes + %s where user_id = %s", (n, user.id))
+        if stale_path:
             try:
-                storage.put("uploads", path, p.read_bytes(),
-                            "application/json" if kind == "teacher" else "audio/wav")
+                storage.delete("uploads", [stale_path])
             except Exception:
-                _drop_upload(upload_id, user.id)
-                raise HTTPException(503, "Storage is unavailable right now. Try again.") from None
+                pass  # the orphan sweep (ops.py) gets it later
+        try:
+            storage.put("uploads", path, p,
+                        "application/json" if kind == "teacher" else "audio/wav")
+        except Exception:
+            _drop_upload(upload_id, user.id)
+            raise HTTPException(503, "Storage is unavailable right now. Try again.") from None
         db.one("update uploads set validated = true where id = %s returning id", (upload_id,))
         return dict(ok=True, id=upload_id, duplicate=False)
 
@@ -234,10 +248,10 @@ def register(app, s, current_user) -> None:
     # ---------- runs ----------
 
     @app.post("/api/train")
-    def train(body: dict, user: User = Depends(current_user)):
+    def train(body: dict, request: Request, user: User = Depends(current_user)):
         s.limit("train", user.id)
-        C.ensure_profile(db, user.id, user.email)
-        out = R.submit(db, user.id, body)
+        C.ensure_profile(db, user.id, user.email, client_ip(request))
+        out = R.submit(db, user.id, body, s.settings.runpod_timeout_s)
         s.kick()
         return out
 
@@ -269,6 +283,10 @@ def register(app, s, current_user) -> None:
         h = request.headers.get("authorization", "")
         if not h.lower().startswith("bearer "):
             raise HTTPException(401, "job token needed")
+        # Check the token names a live run before reading the body, so a made-up token can't make
+        # us buffer and parse megabytes (S2). The full check, against the run id, follows.
+        if not await run_in_threadpool(R.live_token, db, h[7:].strip()):
+            raise HTTPException(403, "unknown run or token")
         raw = await request.body()
         if len(raw) > MAX_WORKER_BODY:
             raise HTTPException(413, "too large")
@@ -405,8 +423,10 @@ class Loops:
         from . import ops as O
         try:
             n, m = O.sweep_outputs(self.s.db, self.s.storage), O.sweep_orphans(self.s.db, self.s.storage)
-            if n or m:
-                print(f"sweep: {n} runs' outputs removed, {m} unfinished uploads removed", flush=True)
+            k = O.sweep_pending_deletes(self.s.db, self.s.storage)
+            if n or m or k:
+                print(f"sweep: {n} runs' outputs removed, {m} unfinished uploads removed, "
+                      f"{k} retried deletes done", flush=True)
         except Exception as e:
             print(f"ALERT sweep failed: {e!r}", flush=True)
 
@@ -424,11 +444,12 @@ class Loops:
                     sweeper = threading.Thread(target=self._sweep, daemon=True, name="sweeper")
                     sweeper.start()
                 if time.monotonic() - last_watch > self.watchdog_every:
-                    for line in R.watchdog_once(self.s.db, self.s.gpu):
+                    for line in R.watchdog_once(self.s.db, self.s.gpu, self.s.storage):
                         print(f"watchdog: {line}", flush=True)
                     last_watch = time.monotonic()
                 for _ in range(20):
-                    if R.dispatch_once(self.s.db, self.s.gpu, self.s.settings.max_in_flight) is None:
+                    if R.dispatch_once(self.s.db, self.s.gpu, self.s.settings.max_in_flight,
+                                       self.s.settings.max_daily_steps) is None:
                         break
             except Exception as e:  # keep the loop alive through a database blip
                 print(f"dispatcher error: {e!r}", flush=True)

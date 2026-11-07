@@ -25,6 +25,11 @@ def _encoded(link: str) -> str:
     return quote(path, safe="/%") + sep + query
 
 
+def _chunks(f, size: int = 1 << 20):
+    while chunk := f.read(size):
+        yield chunk
+
+
 def _check(bucket: str, path: str) -> None:
     if bucket not in BUCKETS:
         raise ValueError(f"unknown bucket {bucket}")
@@ -39,10 +44,17 @@ class SupabaseStorage:
         self.http = client or httpx.Client(timeout=60, headers={
             "Authorization": f"Bearer {service_key}", "apikey": service_key})
 
-    def put(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
+    def put(self, bucket: str, path: str, data: bytes | Path, content_type: str) -> None:
+        """Store bytes, or stream a file from disk (so a 50 MB upload isn't held in memory)."""
         _check(bucket, path)
-        r = self.http.post(f"{self.base}/object/{bucket}/{quote(path)}", content=data,
-                           headers={"Content-Type": content_type, "x-upsert": "true"})
+        url = f"{self.base}/object/{bucket}/{quote(path)}"
+        headers = {"Content-Type": content_type, "x-upsert": "true"}
+        if isinstance(data, Path):
+            headers["Content-Length"] = str(data.stat().st_size)
+            with open(data, "rb") as f:
+                r = self.http.post(url, content=_chunks(f), headers=headers)
+        else:
+            r = self.http.post(url, content=data, headers=headers)
         r.raise_for_status()
 
     def get(self, bucket: str, path: str) -> bytes:
@@ -100,11 +112,14 @@ class LocalStorage:
             raise ValueError("bad storage path")
         return f
 
-    def put(self, bucket: str, path: str, data: bytes, content_type: str = "") -> None:
+    def put(self, bucket: str, path: str, data: bytes | Path, content_type: str = "") -> None:
         f = self._file(bucket, path)
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f.name + ".part")
-        tmp.write_bytes(data)
+        if isinstance(data, Path):
+            shutil.copyfile(data, tmp)
+        else:
+            tmp.write_bytes(data)
         tmp.replace(f)
 
     def get(self, bucket: str, path: str) -> bytes:
