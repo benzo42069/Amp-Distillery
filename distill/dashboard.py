@@ -336,7 +336,20 @@ class Handler(BaseHTTPRequestHandler):
         if p.suffix == ".nam":
             return self._send(200, p.read_bytes(), "application/octet-stream",
                               {"Content-Disposition": f'attachment; filename="{p.name}"'})
-        self._send(200, p.read_bytes(), "audio/wav")
+        self._send_audio(p.read_bytes())
+
+    def _send_audio(self, body: bytes):
+        """WAVs with byte ranges, so the browser can seek a preview it hasn't loaded yet (the
+        seek bar, and switching rows mid-play in the Listen section)."""
+        rng = self.headers.get("Range") or ""
+        a, _, b = rng.removeprefix("bytes=").partition("-") if rng.startswith("bytes=") and "," not in rng else ("", "", "")
+        if not a.isdigit() or (b and not b.isdigit()):  # no range, or one we don't handle: the whole file
+            return self._send(200, body, "audio/wav", {"Accept-Ranges": "bytes"})
+        start, end = int(a), min(int(b) if b else len(body) - 1, len(body) - 1)
+        if start > end:
+            return self._send(416, b"", "audio/wav", {"Content-Range": f"bytes */{len(body)}"})
+        self._send(206, body[start:end + 1], "audio/wav",
+                   {"Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{end}/{len(body)}"})
 
 
 def serve(port: int = 8770, open_browser: bool = True) -> None:

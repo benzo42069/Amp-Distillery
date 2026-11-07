@@ -502,7 +502,7 @@ function renderDetail(d, keepBlender) {
   const clips = ((d.report && Array.isArray(d.report.listen)) ? d.report.listen : [])
     .filter((c) => c && wavs.has(c.input) && Array.isArray(c.tones));
   if (clips.length) {
-    kids.push(listenSection(clips, wavs, fileUrl, recipe.mode === "morph"));
+    kids.push(listenSection(clips, wavs, fileUrl, recipe.mode === "morph", labels));
   } else if (wavs.size) { // runs from before the clip menu: one preview, on the run's validation audio
     const url = fileUrl;
     const listen = el("div", { class: "listen" });
@@ -543,9 +543,11 @@ function renderDetail(d, keepBlender) {
   box.querySelectorAll("input[type=range]").forEach(paintRange);
 }
 
-/* Listen: a menu of DI clips (the user's own, then the built-in ones), and A/B rows for the
-   chosen clip. The choice is kept by name, so it carries over between runs and refreshes. */
-function listenSection(clips, wavs, url, morph) {
+/* Listen: a menu of DI clips (the user's own, then the built-in ones), and players for the chosen
+   clip. Mix runs list every amp that went in, one row each, then the new model, so you can step
+   down the list; morph runs pair each original amp (A) with the new model (B). Switching rows
+   mid-play picks up at the same point. The choices are kept by name, so they carry over. */
+function listenSection(clips, wavs, url, morph, labels) {
   const opt = (c) => el("option", { value: String(clips.indexOf(c)) }, c.name);
   const own = clips.filter((c) => c.own), builtIn = clips.filter((c) => !c.own);
   const sel = el("select", { id: "listenClip" },
@@ -555,36 +557,31 @@ function listenSection(clips, wavs, url, morph) {
   sel.value = String(at >= 0 ? at : 0);
   const rows = el("div", { class: "listen" });
   const cab = cabPicker();
-  // Mix runs: A can be the blend the model learned, or any one of the amps that went into it.
-  const aSel = el("select", { id: "listenA" });
-  const aPick = el("span", { class: "a-pick", hidden: true }, el("label", { for: "listenA" }, "A"), el("span", { class: "select" }, aSel));
+  const row = (lab, p) => el("div", { class: "ab" }, el("span", { class: "lab" }, lab), p, el("span"));
   const show = () => {
     const c = clips[Number(sel.value)] || clips[0];
     S.listenClip = c.name;
     stopPlayers();
-    const sources = morph ? [] : (c.sources || []).filter((x) => wavs.has(x.file));
-    aSel.replaceChildren(el("option", { value: "" }, "The blend (target)"),
-      ...sources.map((x) => el("option", { value: x.label }, `${x.label} alone`)));
-    aSel.value = sources.some((x) => x.label === S.listenA) ? S.listenA : "";
-    aPick.hidden = !sources.length;
-    const alone = sources.find((x) => x.label === aSel.value);
-    rows.replaceChildren(
-      el("div", { class: "ab" }, el("span", { class: "lab" }, "Dry"), player(url(c.input), `${c.name}, unprocessed`, false, true), el("span")),
-      ...c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student)).map((t) =>
-        el("div", { class: "ab" + (morph ? "" : " single") },
-          morph ? el("span", { class: "lab" }, t.label) : null,
-          alone ? player(url(alone.file), `A · ${alone.label}`)
-            : player(url(t.teacher), morph ? "A · Original" : "A · Target (the blend)"),
-          player(url(t.student), "B · New model", true))));
+    const tones = c.tones.filter((t) => wavs.has(t.teacher) && wavs.has(t.student));
+    const dry = row("Dry", player(url(c.input), `${c.name}, unprocessed`, false, true));
+    if (morph) {
+      rows.replaceChildren(dry, ...tones.map((t) => el("div", { class: "ab" }, el("span", { class: "lab" }, t.label),
+        player(url(t.teacher), "A · Original"), player(url(t.student), "B · New model", true))));
+    } else {
+      const sources = (c.sources || []).filter((x) => wavs.has(x.file));
+      // No amps alone (one-amp runs, or clips past the file budget): the blend itself stands in.
+      const amps = sources.length ? sources.map((x) => row(x.label, player(url(x.file), x.label)))
+        : tones.map((t) => row(labels.length === 1 ? labels[0] : "Blend", player(url(t.teacher), labels.length === 1 ? labels[0] : "The blend it learned")));
+      rows.replaceChildren(dry, ...amps, ...tones.map((t) => row("New model", player(url(t.student), "Your new model", true))));
+    }
     rows.querySelectorAll("input[type=range]").forEach(paintRange);
   };
   sel.addEventListener("change", show);
-  aSel.addEventListener("change", () => { S.listenA = aSel.value; show(); });
   show();
   return el("div", {},
     el("h4", {}, morph ? "Listen · A is the original amp, B is your new model, same level"
-      : "Listen · A is the blend or one of its amps, B is your new model, same level"),
-    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel), aPick, cab),
+      : "Listen · each amp that went in, then your new model, same level"),
+    el("div", { class: "listen-pick" }, el("label", { for: "listenClip" }, "Play"), el("span", { class: "select" }, sel), cab),
     rows);
 }
 
@@ -751,6 +748,9 @@ function player(src, cap, isB, dry) {
     type: "button", class: "pb", "aria-label": `Play ${cap}`,
     onclick: () => {
       if (audio.paused) {
+        // Switching to another row mid-play carries on from the same point in the clip.
+        const was = [...players].find((a) => a !== audio && !a.paused);
+        if (was && isFinite(was.currentTime)) audio.currentTime = was.currentTime;
         for (const a of players) if (a !== audio) a.pause();
         try { routePlayer(audio, dry); } catch { /* plays without the cab */ }
         audio.play().catch(() => {});
