@@ -6,7 +6,8 @@
   "use strict";
   const realFetch = window.fetch.bind(window);
   let authMod = null;
-  const auth = () => authMod || (authMod = import("/auth.js"));
+  const version = document.currentScript ? new URL(document.currentScript.src).search : "";
+  const auth = () => authMod || (authMod = import(`/auth.js${version}`));
   const never = () => new Promise(() => {});
 
   async function toSignIn(a) {

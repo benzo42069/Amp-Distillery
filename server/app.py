@@ -16,9 +16,9 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from . import credits as C
+from .assets import VersionedFiles, version as asset_version
 from .auth import User, Verifier, bearer
 from .config import Settings
 from .db import Db
@@ -62,6 +62,7 @@ def create_app(services: Services) -> FastAPI:
     app.state.services = services
     s = services
     s.limiter = Limiter() if s.settings.rate_limits else None
+    s.asset_version = asset_version(WEB, DASHBOARD_STATIC)  # cache-busting, server/assets.py
 
     def current_user(request: Request) -> User:
         return s.verifier.verify(bearer(request))
@@ -123,8 +124,8 @@ def create_app(services: Services) -> FastAPI:
         app.router.on_startup.append(start_loops)
         app.router.on_shutdown.append(stop_loops)
 
-    app.mount("/static", StaticFiles(directory=DASHBOARD_STATIC), name="static")
-    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    app.mount("/static", VersionedFiles(directory=DASHBOARD_STATIC, asset_version=s.asset_version), name="static")
+    app.mount("/", VersionedFiles(directory=WEB, html=True, asset_version=s.asset_version), name="web")
     return app
 
 

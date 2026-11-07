@@ -35,6 +35,7 @@ from distill import teachers as T
 from distill import validate as V
 
 from . import credits as C
+from .assets import PAGE_HEADERS, stamp
 from . import runs as R
 from .auth import User
 from .storage import LocalStorage
@@ -341,9 +342,10 @@ def register(app, s, current_user) -> None:
 
     def page(key):
         if pages[key] is None:
-            pages[key] = (_page("index.html", '<script src="/static/app.js">') if key == "index"
-                          else _page("monitor.html", '<script type="module" src="/static/monitor.js">'))
-        return HTMLResponse(pages[key], headers={"Cache-Control": "no-cache"})
+            pages[key] = stamp(_page("index.html", '<script src="/static/app.js">') if key == "index"
+                               else _page("monitor.html", '<script type="module" src="/static/monitor.js">'),
+                               s.asset_version)
+        return HTMLResponse(pages[key], headers=PAGE_HEADERS)
 
     @app.get("/app")
     @app.get("/app.html")
