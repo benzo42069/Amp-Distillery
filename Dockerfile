@@ -7,7 +7,8 @@
 #   docker run --gpus all distill-worker python -m distill bench    # benchmark instead
 #
 # CUDA 12.8 covers everything from T4/A4000 up to Blackwell cards (RTX 50xx, B200).
-ARG BASE=pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
+# Pinned by digest as well as tag, so a re-pushed tag can't change the worker under us.
+ARG BASE=pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime@sha256:c16f4c749e2d9e96878875cdf6cc45cddda1d1a36fddd371dd6f2360f1b6e2a2
 
 # Build the renderer on the same base image, so the binary links against the same glibc.
 FROM ${BASE} AS renderer
@@ -24,8 +25,9 @@ RUN cd qualification/runner && cargo build --release --locked
 
 FROM ${BASE}
 WORKDIR /app
-# torch comes with the base image; numpy and the RunPod SDK are the only other dependencies.
-RUN pip install --no-cache-dir "numpy>=1.26" "runpod>=1.7,<2"
+# torch comes with the base image; numpy and the RunPod SDK (and what they need) are locked here.
+COPY distill/worker-requirements.txt /tmp/worker-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/worker-requirements.txt && pip check
 COPY --from=renderer /src/qualification/runner/target/release/nam-qualification /usr/local/bin/nam-qualification
 # Jobs and the render cache live on the container's local disk; the cache survives while
 # the worker stays warm. DISTILL_API_URL (the API's base URL) is set on the endpoint.

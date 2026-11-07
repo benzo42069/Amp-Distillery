@@ -37,6 +37,7 @@ from distill import validate as V
 
 from . import credits as C
 from .assets import PAGE_HEADERS, stamp
+from . import ops as O
 from . import runs as R
 from .auth import User
 from .ratelimit import client_ip
@@ -198,25 +199,36 @@ def register(app, s, current_user) -> None:
                       (upload_id, user.id, kind, name, sha, n, path, duration, json.dumps(info)))
             c.execute("update profiles set storage_bytes = storage_bytes + %s where user_id = %s", (n, user.id))
         if stale_path:
-            try:
-                storage.delete("uploads", [stale_path])
-            except Exception:
-                pass  # the orphan sweep (ops.py) gets it later
+            O.delete_or_queue(db, storage, "uploads", [stale_path], f"replaced upload {same['id']}")
         try:
             storage.put("uploads", path, p,
                         "application/json" if kind == "teacher" else "audio/wav")
         except Exception:
             _drop_upload(upload_id, user.id)
+            # The put may have stored the file before failing (a timeout on the reply, say).
+            O.delete_or_queue(db, storage, "uploads", [path], f"failed upload {upload_id}")
             raise HTTPException(503, "Storage is unavailable right now. Try again.") from None
-        db.one("update uploads set validated = true where id = %s returning id", (upload_id,))
+        if not db.one("update uploads set validated = true where id = %s returning id", (upload_id,)):
+            # The put took so long that a retry of the same file replaced this row meanwhile.
+            O.delete_or_queue(db, storage, "uploads", [path], f"superseded upload {upload_id}")
+            raise HTTPException(503, "That upload took too long. Try again.")
         return dict(ok=True, id=upload_id, duplicate=False)
 
-    def _drop_upload(upload_id: str, uid: str) -> dict | None:
+    def _drop_upload(upload_id: str, uid: str, check_busy: bool = False) -> dict | None:
         with db.tx() as c:
             try:
                 C.lock_profile(c, uid)
             except LookupError:  # no profile yet, so no uploads either
                 return None
+            if check_busy:
+                # Under the profile lock, so a run can't be queued on the file between check and delete.
+                busy = c.execute(
+                    "select name from runs where user_id = %s and status = any(%s) and (recipe->>'input' = %s or "
+                    "recipe->>'validation_input' = %s or recipe->'teachers' @> %s::jsonb) limit 1",
+                    (uid, ["queued", *R.ACTIVE], upload_id, upload_id,
+                     json.dumps([{"file": upload_id}]))).fetchone()
+                if busy:
+                    raise R.Conflict(f"“{busy['name']}” is using this file. Delete it after that run ends.")
             row = c.execute("delete from uploads where id = %s and user_id = %s returning size, storage_path",
                             (upload_id, uid)).fetchone()
             if row:
@@ -230,19 +242,10 @@ def register(app, s, current_user) -> None:
             uuid.UUID(upload_id)
         except ValueError:
             raise R.NotFound(upload_id) from None
-        busy = db.one(
-            "select name from runs where user_id = %s and status = any(%s) and (recipe->>'input' = %s or "
-            "recipe->>'validation_input' = %s or recipe->'teachers' @> %s::jsonb) limit 1",
-            (user.id, ["queued", *R.ACTIVE], upload_id, upload_id, json.dumps([{"file": upload_id}])))
-        if busy:
-            raise R.Conflict(f"“{busy['name']}” is using this file. Delete it after that run ends.")
-        row = _drop_upload(upload_id, user.id)
+        row = _drop_upload(upload_id, user.id, check_busy=True)
         if row is None:
             raise R.NotFound(upload_id)
-        try:
-            storage.delete("uploads", [row["storage_path"]])
-        except Exception:
-            pass  # the row is gone and the quota freed; the orphan file is swept later (M5)
+        O.delete_or_queue(db, storage, "uploads", [row["storage_path"]], f"deleted upload {upload_id}")
         return dict(ok=True)
 
     # ---------- runs ----------
