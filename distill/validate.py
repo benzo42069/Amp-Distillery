@@ -32,7 +32,11 @@ ARCHITECTURES = ("WaveNet", "LSTM", "SlimmableContainer")  # what the Rust rende
 MAX_DI_BYTES = 50 * 1024 * 1024
 MAX_LISTEN_DIS = 4  # the user's own DIs each run renders listening previews on
 MAX_DI_SECONDS = 4 * 60
-MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000  # resampled to 48 kHz when used (audio.load_di)
+MIN_DI_RATE, MAX_DI_RATE = 44_100, 192_000
+MAX_CAB_BYTES = 4 * 1024 * 1024  # a cab impulse response: a short WAV, played in the browser
+MAX_CAB_SECONDS = 3
+# Speaker cabs everyone can play previews through (distill/static/cabs), as (file, name).
+STOCK_CABS = (("mesa-v30-4x12.wav", "Mesa 4x12 V30"), ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))  # resampled to 48 kHz when used (audio.load_di)
 
 
 def build_recipe(body: dict, teacher_path: Callable[[dict], str],
@@ -217,3 +221,20 @@ def check_di(path: str | Path) -> None:
                     raise ValueError(f"{p.name} has broken samples (NaN or infinity); re-export it from your DAW.")
         finally:
             del x
+
+
+def check_cab(path: str | Path) -> float:
+    """A cab impulse response: a WAV as check_di allows, at most MAX_CAB_SECONDS and
+    MAX_CAB_BYTES, and not silent. Returns its length in seconds."""
+    p = Path(path)
+    if p.stat().st_size > MAX_CAB_BYTES:
+        raise ValueError(f"{p.name} is larger than {MAX_CAB_BYTES // (1024 * 1024)} MB; a cab IR is a short WAV.")
+    check_di(p)
+    from .audio import read_wav_channels
+    x, rate = read_wav_channels(p)
+    seconds = len(x) / rate
+    if seconds > MAX_CAB_SECONDS:
+        raise ValueError(f"{p.name} is {seconds:.1f} s long; a cab IR is at most {MAX_CAB_SECONDS} s.")
+    if not np.abs(x).max() > 1e-4:
+        raise ValueError(f"{p.name} is silent; it doesn't look like a cab IR.")
+    return seconds

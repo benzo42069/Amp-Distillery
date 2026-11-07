@@ -270,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(dict(folder=str(T.LIBRARY), exists=T.LIBRARY.is_dir()))
             if path == "/api/signals":
                 return self._json(signals())
+            if path == "/api/cabs":
+                return self._json(dict(stock=[dict(name=n, url=f"/static/cabs/{f}") for f, n in V.STOCK_CABS],
+                                       uploads=[]))
             if path == "/api/runs":
                 return self._json(dict(runs=list_runs(), running=STATE.running()))
             if path == "/monitor":

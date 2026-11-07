@@ -160,6 +160,45 @@ def test_quota_and_delete(client, user, dburi, monkeypatch):
     assert used == sql(dburi, "select sum(size) from uploads where user_id = %s", (uid,))[0][0]
 
 
+def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path):
+    _, h = user
+    stock = client.get("/api/cabs", headers=h).json()["stock"]
+    assert [c["name"] for c in stock] == ["Mesa 4x12 V30", "Ampeg SVT 8x10 (bass)"]
+    assert all(client.get(c["url"]).status_code == 200 for c in stock)  # the stock files are served
+    irp = tmp_path / "ir.wav"
+    write_wav(irp, (np.exp(-np.arange(24000) / 2000) * np.cos(np.arange(24000) * 0.3)).astype(np.float32))
+    ir = irp.read_bytes()
+    r = upload(client, h, "My 2x12.wav", ir, kind="cab")
+    assert r.status_code == 200, r.text
+    cab_id = r.json()["id"]
+    (mine,) = client.get("/api/cabs", headers=h).json()["uploads"]
+    assert mine["name"] == "My 2x12" and mine["url"] == f"/api/cabs/{cab_id}"
+    got = client.get(mine["url"], headers=h)
+    assert got.status_code == 200 and got.content == ir and got.headers["content-type"] == "audio/wav"
+    u = client.get("/api/uploads", headers=h).json()
+    assert [c["id"] for c in u["cabs"]] == [cab_id] and u["dis"] == []  # cabs never show as DIs
+    assert client.get("/api/signals", headers=h).json()["uploads"] == []
+    # A cab can't stand in for a DI in a run, and other people can't fetch it.
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("cab as di", [a, b], validation_input=cab_id))
+    assert r.status_code == 400, r.text
+    _, h2 = make_user("other@example.com")
+    assert client.get(mine["url"], headers=h2).status_code == 404
+    assert client.get("/api/cabs/not-a-uuid", headers=h).status_code == 404
+    assert client.delete(f"/api/uploads/{cab_id}", headers=h).json() == dict(ok=True)
+    assert client.get(mine["url"], headers=h).status_code == 404
+
+
+def test_long_or_silent_cabs_are_refused(client, user, tmp_path):
+    _, h = user
+    r = upload(client, h, "song.wav", wav_bytes(tmp_path, seconds=4.0), kind="cab")
+    assert r.status_code == 400 and "at most 3 s" in r.json()["detail"], r.text
+    silent = tmp_path / "silent.wav"
+    write_wav(silent, np.zeros(4800, np.float32))
+    r = upload(client, h, "silent.wav", silent.read_bytes(), kind="cab")
+    assert r.status_code == 400 and "silent" in r.json()["detail"], r.text
+
+
 def test_uploads_are_private(client, user, make_user):
     _, h = user
     a = upload(client, h, "mine.nam", nam_bytes()).json()["id"]
