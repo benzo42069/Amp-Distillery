@@ -140,7 +140,9 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     from distill import train as TR
     clips = TR.listen_clips(dict(_dir=str(out.parent), listen=[dict(path="/no/such.wav"), dict(file="x")]))
     check([c["name"] for c in clips] == [n for _, n in TR.LISTEN_CLIPS], "missing local listening DIs are skipped")
-    r = job(api, "full", dict(_request("e2e mix", teachers, steps),
+    # d0 is also the scoring DI: it renders beside the capture signal, and its listening clip
+    # reuses that render instead of rendering again after training.
+    r = job(api, "full", dict(_request("e2e mix", teachers, steps), validation_input="d0",
                               listen=[dict(file="d0", name="My DI"), dict(file="d1", name="Broken")]))
     run = api.runs["full"]
     print(f"     {time.time() - t0:.0f} s, result {json.dumps({k: r[k] for k in ('ok', 'best_val_esr', 'steps_done', 'seconds')})}")
@@ -153,6 +155,9 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     names = [c["name"] for c in listen]
     check(names == ["My DI", "Guitar 1", "Guitar 2", "Bass guitar 1", "Bass guitar 2"],
           f"listening clips are the user's DI, then the built-in ones: {names}")
+    from distill.audio import read_wav
+    clip, _ = read_wav(out / "full" / listen[0]["tones"][0]["teacher"])
+    check(len(clip) == 3 * 48000 and np.abs(clip).max() > 0.01, "the scoring DI's clip (reused render) is all 3 s, not silent")
     files = [f for c in listen for f in [c["input"]] + [c["tones"][0]["teacher"], c["tones"][0]["student"]]]
     check(all(f in run["uploaded"] for f in files), f"all {len(files)} listening previews uploaded")
     check(not any(f.startswith("preview-blend") or f == "preview-input.wav" for f in run["uploaded"]),

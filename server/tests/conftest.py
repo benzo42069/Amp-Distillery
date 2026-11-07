@@ -25,7 +25,7 @@ def keys():
 def services(dburi, keys, tmp_path):
     settings = Settings(database_url=dburi, supabase_url=H.SUPABASE_URL, supabase_anon_key="anon-public",
                         storage="local", local_storage_dir=str(tmp_path / "storage"), link_secret="test-secret",
-                        gpu="fake", background=False, public_url="http://testserver")
+                        gpu="fake", background=False, public_url="http://testserver", step_choices=())
     db = Db(dburi, max_size=20)
     s = Services(settings, db, Verifier(H.SUPABASE_URL, jwks_client=keys.jwks_client()), gpu=Recorder(),
                  auth_admin=LocalAuthAdmin(db))

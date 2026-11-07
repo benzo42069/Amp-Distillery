@@ -44,7 +44,7 @@ def test_real_worker_end_to_end(tmp_path, keys):
     dburi = H.fresh_database()
     settings = Settings(database_url=dburi, supabase_url=H.SUPABASE_URL, supabase_anon_key="anon", storage="local",
                         local_storage_dir=str(tmp_path / "storage"), link_secret="e2e", gpu="fake",
-                        background=True, public_url=base)
+                        background=True, public_url=base, step_choices=())
     db = Db(dburi, max_size=20)
     gpu = InProcess(base)
     services = Services(settings, db, Verifier(H.SUPABASE_URL, jwks_client=keys.jwks_client()), gpu=gpu)

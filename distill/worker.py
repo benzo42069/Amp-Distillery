@@ -39,6 +39,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import validate as V
@@ -89,6 +90,16 @@ class Api:
         raise RuntimeError("unreachable")
 
 
+def each(fn, items, workers: int = 6) -> list:
+    """fn over items, several at a time, in order; the first error is raised. Downloads and
+    uploads wait on the network, so a run's files move together instead of one by one."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    with ThreadPoolExecutor(min(workers, len(items))) as pool:
+        return list(pool.map(fn, items))
+
+
 def download(url: str, dest: Path, limit: int) -> None:
     """Stream a signed link to `dest`, refusing anything over `limit` bytes."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -126,6 +137,20 @@ def fetch_inputs(start: dict, work: Path) -> dict:
     inbox.mkdir()
     local: dict[str, Path] = {}
 
+    # Every file at once. Each failure is kept and raised when the recipe asks for that file, so
+    # a listening DI that fails to arrive is still left out rather than failing the run.
+    def get(item) -> Exception | None:
+        ref, link = item
+        if not ID_RE.match(str(ref)) or not isinstance(link, dict) or link.get("kind") not in ("nam", "wav"):
+            return None  # fetch() refuses it if the recipe uses it
+        try:
+            download(str(link.get("url") or ""), inbox / f"{ref}.{link['kind']}",
+                     V.MAX_NAM_BYTES if link["kind"] == "nam" else V.MAX_DI_BYTES)
+        except Exception as e:
+            return e
+        return None
+    failed = dict(zip(links, each(get, links.items())))
+
     def fetch(ref, kind: str) -> str:
         ref = str(ref or "")
         if not ID_RE.match(ref) or ref not in links:
@@ -135,7 +160,8 @@ def fetch_inputs(start: dict, work: Path) -> dict:
             raise JobError(f"File {ref} is not a .{kind} file.")
         if ref not in local:
             p = inbox / f"{ref}.{kind}"
-            download(link["url"], p, V.MAX_NAM_BYTES if kind == "nam" else V.MAX_DI_BYTES)
+            if failed.get(ref) is not None:
+                raise failed[ref]
             try:
                 V.check_nam(p) if kind == "nam" else V.check_di(p)
             except ValueError as e:
@@ -341,7 +367,7 @@ def run_job(job: dict) -> dict:
         for p in files:
             if p.name not in urls:
                 raise RuntimeError(f"no upload link for {p.name}")
-            upload(urls[p.name], p)
+        each(lambda p: upload(urls[p.name], p), files, workers=4)
         result["files"] = [p.name for p in files]
         result["seconds"]["upload"] = round(time.time() - t_up, 1)
         result["ok"] = True

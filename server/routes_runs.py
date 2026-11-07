@@ -254,7 +254,7 @@ def register(app, s, current_user) -> None:
     def train(body: dict, request: Request, user: User = Depends(current_user)):
         s.limit("train", user.id)
         C.ensure_profile(db, user.id, user.email, client_ip(request))
-        out = R.submit(db, user.id, body, s.settings.runpod_timeout_s)
+        out = R.submit(db, user.id, body, s.settings.runpod_timeout_s, s.settings.step_choices)
         s.kick()
         return out
 

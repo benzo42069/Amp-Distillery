@@ -4,6 +4,7 @@ The GPU is a Recorder: tests play the worker's side of the protocol by hand, so 
 transition (and every late or replayed call) is checked. test_m3_e2e.py runs the real worker.
 """
 import json
+from dataclasses import replace
 import struct
 
 import numpy as np
@@ -14,6 +15,7 @@ from distill.audio import write_wav
 from server import credits as C
 from server import routes_runs
 from server import runs as R
+from server.config import Settings
 
 
 # ---------- helpers ----------
@@ -657,3 +659,14 @@ def test_the_runs_capture_signal_is_not_a_listening_di(client, user, dburi, tmp_
     r = client.post("/api/train", headers=h, json=blend("cap", two_models(client, h), input=sweep))
     assert r.status_code == 200, r.text
     assert [e["file"] for e in run_row(dburi, r.json()["id"])["recipe"]["listen"]] == [take]
+
+
+def test_hosted_runs_only_take_the_offered_lengths(client, services, user):
+    """The page hides the 2,000-step quick test; the API refuses it too, so it can't be sent directly."""
+    assert Settings().step_choices == (12000, 30000)
+    services.settings = replace(services.settings, step_choices=(12000, 30000))
+    uid, h = user
+    a, b = two_models(client, h)
+    r = client.post("/api/train", headers=h, json=blend("quick", [a, b], steps=2000))
+    assert r.status_code == 400 and "12,000 steps or 30,000 steps" in r.json()["detail"]
+    assert client.post("/api/train", headers=h, json=blend("normal", [a, b], steps=12000)).status_code == 200
