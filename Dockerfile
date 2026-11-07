@@ -27,7 +27,7 @@ FROM ${BASE}
 WORKDIR /app
 # torch comes with the base image; numpy and the RunPod SDK (and what they need) are locked here.
 COPY distill/worker-requirements.txt /tmp/worker-requirements.txt
-RUN pip install --no-cache-dir -r /tmp/worker-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/worker-requirements.txt && pip check
 COPY --from=renderer /src/qualification/runner/target/release/nam-qualification /usr/local/bin/nam-qualification
 # Jobs and the render cache live on the container's local disk; the cache survives while
 # the worker stays warm. DISTILL_API_URL (the API's base URL) is set on the endpoint.

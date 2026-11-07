@@ -1,9 +1,10 @@
 # The GPU worker's Python packages, locked so each RunPod rebuild installs exactly the same set.
-# torch, triton and the CUDA libraries come with the base image (Dockerfile) and are left out.
-# After changing runpod or numpy, regenerate with:
-#   printf 'runpod==1.12.0\nnumpy==2.2.6\ntorch==2.7.1\n' > /tmp/in.txt
+# torch, triton and the CUDA libraries come with the base image (Dockerfile) and are left out;
+# filelock is held at the image's own version. After changing runpod or numpy, regenerate with:
+#   printf 'runpod==1.12.0\nnumpy==2.2.6\ntorch==2.7.1\nfilelock==3.18.0\n' > /tmp/in.txt
 #   uv pip compile /tmp/in.txt --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
 #     --no-header --no-annotate | grep -vE '^(torch|triton|nvidia-|setuptools)'
+# The Dockerfile runs `pip check` afterwards, so a clash with a package the image ships fails the build.
 agent-detector==2.0.0
 aiodns==4.0.4
 aiohappyeyeballs==2.7.1
@@ -33,7 +34,7 @@ fastapi==0.162.0
 fastapi-cli==0.0.32
 fastapi-cloud-cli==0.26.0
 fastar==0.12.0
-filelock==4.2.9
+filelock==3.18.0
 frozenlist==1.8.0
 fsspec==2026.9.0
 googleapis-common-protos==1.76.0

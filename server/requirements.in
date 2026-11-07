@@ -1,0 +1,17 @@
+# API server (python -m uvicorn server.app:app). numpy is for distill.validate's imports.
+# The direct dependencies, pinned to the versions the test suite last passed on, so a deploy never pulls a new major
+# version by surprise. To upgrade: bump here, run
+#   uv pip compile server/requirements.in --python-version 3.12 --python-platform aarch64-manylinux_2_28 \
+#     -o server/requirements.txt
+# then run the tests and deploy. (pyjwt >= 2.10 rate-limits
+# JWKS refetches for unknown key ids.)
+fastapi==0.162.0
+starlette==1.10.0
+uvicorn==0.54.0
+psycopg[binary]==3.3.8
+psycopg_pool==3.3.3
+pyjwt[crypto]==2.15.1
+cryptography==50.0.2
+httpx==0.28.1
+python-multipart==0.0.33
+numpy==2.5.4
