@@ -387,7 +387,7 @@ def _recover_finished(db, storage, r) -> bool:
     prefix = output_prefix(r["user_id"], r["id"])
     issued = [n for n in (r["issued_outputs"] or []) if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
     try:
-        present = [n for n in issued if storage.size("outputs", f"{prefix}/{n}")]
+        present = [n for n in issued if storage.size("outputs", f"{prefix}/{n}") is not None]
     except Exception:
         return False
     if not any(n.endswith(".nam") for n in present):
@@ -548,7 +548,7 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
         return dict(ok=True)
     prefix = output_prefix(run["user_id"], run_id)
     names = [n for n in body.get("files") or [] if isinstance(n, str) and OUTPUT_RE.fullmatch(n)]
-    present = [n for n in names if storage.size("outputs", f"{prefix}/{n}")]
+    present = [n for n in names if storage.size("outputs", f"{prefix}/{n}") is not None]
     if not any(n.endswith(".nam") for n in present):
         with db.tx() as c:
             _finish_failed(c, run_id, ("training", "exporting"), "The finished model didn't arrive. Your credits "
