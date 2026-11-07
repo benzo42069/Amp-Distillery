@@ -134,12 +134,16 @@ def prepare(r: dict, run_dir: Path) -> dict:
 
     # The validation DI renders alongside the capture signal, on the cores those renders leave
     # free (at least one), instead of waiting for them to finish.
+    # The same file as both (same tag) is rendered once: two renders of one input would race on
+    # its cache file.
     val_render = None
-    if val_in is not None:
+    if val_in is not None and val_in[1] != tag:
         T.ensure_runner()  # built once, before two threads could both try
         spare = max(1, T.render_workers() - len(jobs))
         val_render = _background(T.render_many, jobs, val_in[0], cache, val_in[1], spare)
     ys = T.render_many(jobs, x, cache, tag, on_done=rendered)
+    if val_in is not None and val_render is None:
+        val_render = (lambda raw: lambda: raw)(ys)
 
     # Hold out the end of the capture signal unless a separate validation file is given.
     n_val = int(len(x) * r["validation_fraction"]) if val_in is None else 0
@@ -278,10 +282,11 @@ def _background(fn, *args):
     return result
 
 
-def listening_targets(r: dict, data: dict, n_tones: int, workers: int | None = None) -> list[dict]:
+def listening_targets(r: dict, data: dict, n_tones: int, workers=lambda: None) -> list[dict]:
     """Each listening clip's input and target(s), up to MAX_LISTEN_FILES files. None of it depends
     on the student, so train() renders it in the background while the model trains, one teacher at
-    a time to leave the CPU to training. The scoring DI reuses its validation render: teachers
+    a time to leave the CPU to training (workers() is asked before each clip; once training is
+    over it gives the whole machine). The scoring DI reuses its validation render: teachers
     are causal, so the first seconds of the full render are the clip's render."""
     n = LISTEN_SECONDS * RATE
     per_clip = 1 + 2 * n_tones
@@ -305,7 +310,7 @@ def listening_targets(r: dict, data: dict, n_tones: int, workers: int | None = N
                 targets = [t[:n].copy() for t in data["val_targets"]]
             else:
                 print(f"Rendering the listening clip {c['name']}...", flush=True)
-                targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}", workers)
+                targets = data["render_targets"](xc, f"{T.sha256(c['path'])}|listen{LISTEN_SECONDS}", workers())
         except Exception as e:  # one bad clip must not cost the run its other previews
             print(f"Skipping the listening clip {c['name']}: {e}", flush=True)
             continue
@@ -351,7 +356,9 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     morph = r["mode"] == "morph"
     n_tones = len(data["targets"]) if morph else 0
     # The listening clips' targets render while the model trains, so the run ends sooner.
-    listening = _background(listening_targets, r, data, len(data["targets"]), 1)
+    trained = threading.Event()
+    listening = _background(listening_targets, r, data, len(data["targets"]),
+                            lambda: None if trained.is_set() else 1)
     model = Student(r["student"], n_tones=n_tones, embed_dim=r["embed_dim"]).to(device)
     rf = model.receptive_field
     print(f"Student '{r['student']}' ({sum(p.numel() for p in model.parameters())} params) on {device}; "
@@ -437,6 +444,7 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
                     labels=[j["label"] for j in data["jobs"]]), run_dir / "student.pt")
     labels = [j["label"] for j in data["jobs"]] if morph else ["blend"]
     # Listening files on the DI clips (never the capture sweep), all at the same scale.
+    trained.set()
     try:
         clips = listening()
     except Exception as e:  # previews are a bonus: never fail a trained run over them
