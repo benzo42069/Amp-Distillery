@@ -4,7 +4,7 @@ import pytest
 from distill import worker as W
 from server import ops as O
 
-from .test_m3_runs import nam_bytes, run_row, sql, started, worker
+from .test_m3_runs import nam_bytes, run_row, sql, started, upload, worker
 from .test_m5_launch import finished_run, stored_files
 
 
@@ -230,3 +230,25 @@ def test_social_buttons_follow_auth_providers(client, services):
     assert client.get("/api/config").json()["providers"] == []
     services.settings.auth_providers = frozenset({"google"})
     assert client.get("/api/config").json()["providers"] == ["google"]
+
+
+# A deleted upload whose file storage won't delete is retried too, not left behind for good.
+def test_failed_upload_deletes_are_retried(client, services, user, dburi, monkeypatch):
+    uid, h = user
+    a = upload(client, h, "a.nam", nam_bytes("A")).json()["id"]
+    real = services.storage.delete
+    monkeypatch.setattr(services.storage, "delete", lambda *a: (_ for _ in ()).throw(RuntimeError("storage down")))
+    assert client.delete(f"/api/uploads/{a}", headers=h).json() == dict(ok=True)
+    assert sql(dburi, "select bucket, path from pending_deletes") == [("uploads", f"{uid}/{a}.nam")]
+    assert f"uploads/{uid}/{a}.nam" in stored_files(services)
+    monkeypatch.setattr(services.storage, "delete", real)
+    assert O.sweep_pending_deletes(services.db, services.storage) == 1
+    assert f"uploads/{uid}/{a}.nam" not in stored_files(services)
+
+
+def test_upload_delete_survives_a_failing_queue(client, services, user, dburi, monkeypatch):
+    _, h = user
+    a = upload(client, h, "a.nam", nam_bytes("A")).json()["id"]
+    monkeypatch.setattr(services.storage, "delete", lambda *a: (_ for _ in ()).throw(RuntimeError("storage down")))
+    monkeypatch.setattr(O, "_queue_deletes", lambda *a: (_ for _ in ()).throw(RuntimeError("db down")))
+    assert client.delete(f"/api/uploads/{a}", headers=h).json() == dict(ok=True)

@@ -37,6 +37,7 @@ from distill import validate as V
 
 from . import credits as C
 from .assets import PAGE_HEADERS, stamp
+from . import ops as O
 from . import runs as R
 from .auth import User
 from .ratelimit import client_ip
@@ -198,10 +199,7 @@ def register(app, s, current_user) -> None:
                       (upload_id, user.id, kind, name, sha, n, path, duration, json.dumps(info)))
             c.execute("update profiles set storage_bytes = storage_bytes + %s where user_id = %s", (n, user.id))
         if stale_path:
-            try:
-                storage.delete("uploads", [stale_path])
-            except Exception:
-                pass  # the orphan sweep (ops.py) gets it later
+            O.delete_or_queue(db, storage, "uploads", [stale_path], f"replaced upload {same['id']}")
         try:
             storage.put("uploads", path, p,
                         "application/json" if kind == "teacher" else "audio/wav")
@@ -239,10 +237,7 @@ def register(app, s, current_user) -> None:
         row = _drop_upload(upload_id, user.id)
         if row is None:
             raise R.NotFound(upload_id)
-        try:
-            storage.delete("uploads", [row["storage_path"]])
-        except Exception:
-            pass  # the row is gone and the quota freed; the orphan file is swept later (M5)
+        O.delete_or_queue(db, storage, "uploads", [row["storage_path"]], f"deleted upload {upload_id}")
         return dict(ok=True)
 
     # ---------- runs ----------

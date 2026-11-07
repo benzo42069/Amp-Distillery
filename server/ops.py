@@ -156,8 +156,25 @@ def _queue_deletes(db, bucket: str, paths: list[str], error: str) -> None:
                       (bucket, path, error[:500]))
 
 
+def delete_or_queue(db, storage, bucket: str, paths: list[str], what: str) -> None:
+    """Delete files whose rows are already gone. If storage fails, queue them for
+    sweep_pending_deletes instead: nothing else could ever find them again."""
+    if not paths:
+        return
+    try:
+        storage.delete(bucket, paths)
+    except Exception as e:
+        print(f"ALERT {what}: storage delete failed, will retry: {e!r}", flush=True)
+        try:
+            _queue_deletes(db, bucket, paths, repr(e))
+        except Exception as q:
+            print(f"ALERT {what}: could not queue {len(paths)} files for retry, they are orphaned: {q!r}",
+                  flush=True)
+
+
 def sweep_pending_deletes(db, storage) -> int:
-    """Retry storage deletes that failed during account deletion. Returns how many went through."""
+    """Retry storage deletes that failed (account deletion, deleted or replaced uploads). Returns how
+    many went through."""
     try:
         rows = db.all("select id, bucket, path from pending_deletes order by id limit %s", (SWEEP_BATCH,))
     except Exception as e:  # the table is missing until its migration is applied
