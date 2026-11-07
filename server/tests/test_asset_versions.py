@@ -55,3 +55,25 @@ def test_stamp_leaves_other_urls_alone():
     assert '"/site.css?v=abc"' in out and '"/static/app.js?v=abc"' in out and '"/auth.js?v=abc"' in out
     assert "url(/static/a.css?v=abc)" in out
     assert '"/static/assets/x.svg"' in out and '"https://cdn.example/x.js"' in out and '"./vendor/three.js"' in out
+
+
+def test_versioned_modules_import_auth_at_the_same_version(client, services):
+    # A browser that kept an old /auth.js must not run it under a new index.js (missing exports
+    # break the whole sign-in page), so each module's imports carry the page's version too.
+    v = services.asset_version
+    for name in ("index.js", "credits.js", "account.js", "reset.js"):
+        r = client.get(f"/{name}?v={v}")
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"], name
+        assert r.headers["content-type"].startswith(("text/javascript", "application/javascript")), name
+        assert f'from "/auth.js?v={v}"' in r.text, name
+        assert 'from "/auth.js"' not in r.text, name
+    auth = client.get(f"/auth.js?v={v}").text
+    assert f"supabase-2.45.4.min.js?v={v}" in auth
+    assert client.get(f"/static/vendor/supabase-2.45.4.min.js?v={v}").status_code == 200
+
+
+def test_unversioned_and_stale_assets_are_revalidated(client):
+    for u in ("/auth.js", "/site.css", "/index.js?v=000000000000"):
+        r = client.get(u)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", u
+    assert 'from "/auth.js?v=' in client.get("/index.js?v=000000000000").text
