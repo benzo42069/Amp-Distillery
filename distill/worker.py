@@ -52,6 +52,9 @@ GRACE = 90  # seconds after a stop at the time limit before the run is killed
 OUTPUTS = ("*.nam", "report.json", "student.pt", "preview-*.wav")
 CACHE_LIMIT = 10 * 1024 ** 3  # render cache on local disk, oldest files dropped past this
 TIMEOUT = 30  # seconds per HTTP call
+# Cloudflare (in front of the site) refuses Python's default "Python-urllib/x.y" agent with
+# error 1010, so every request names the worker instead.
+USER_AGENT = "amp-distillery-worker/1.0"
 
 
 class JobError(Exception):
@@ -71,7 +74,8 @@ class Api:
         data = json.dumps(dict(body, run_id=self.run_id)).encode()
         for attempt in range(tries):
             req = urllib.request.Request(self.base + path, data=data, method="POST", headers={
-                "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+                "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
+                "User-Agent": USER_AGENT})
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                     return json.loads(r.read() or b"{}")
@@ -87,7 +91,8 @@ class Api:
 
 def download(url: str, dest: Path, limit: int) -> None:
     """Stream a signed link to `dest`, refusing anything over `limit` bytes."""
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as r, open(dest, "wb") as f:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r, open(dest, "wb") as f:
         n = 0
         while chunk := r.read(1 << 16):
             n += len(chunk)
@@ -102,7 +107,7 @@ def upload(url: str, path: Path) -> None:
     for attempt in range(3):
         with open(path, "rb") as f:
             req = urllib.request.Request(url, data=f, method="PUT", headers={
-                "Content-Type": ctype, "Content-Length": str(path.stat().st_size)})
+                "Content-Type": ctype, "Content-Length": str(path.stat().st_size), "User-Agent": USER_AGENT})
             try:
                 with urllib.request.urlopen(req, timeout=120):
                     return
