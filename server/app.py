@@ -104,7 +104,7 @@ def create_app(services: Services) -> FastAPI:
     def me(user: User = Depends(current_user)):
         r = C.ensure_profile(s.db, user.id, user.email)
         p = r["profile"]
-        return dict(user_id=user.id, email=p["email"] or user.email, display_name=p["display_name"],
+        return dict(user_id=user.id, display_name=p["display_name"],  # no email: the pages never show it
                     balance=r["balance"], free_grant_given=p["free_grant_given"],
                     granted_now=r["granted_now"], grant_note=r["grant_note"],
                     storage_bytes=p["storage_bytes"])

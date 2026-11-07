@@ -468,7 +468,35 @@ def detail(db, storage, user_id: str, name: str) -> dict:
             for n in files} if r["status"] == "done" else {}
     recipe = dict(r["recipe"])
     return dict(summary=s, recipe=recipe, report=r["report"], progress=r["progress"], files=files, urls=urls,
-                log=_status_text(r, s))
+                log=_log_text(r, s))
+
+
+def _log_text(r: dict, s: dict) -> str:
+    """The monitor's log: the evaluations so far (in the local log's format), then the status."""
+    entries = ((r["report"] or {}).get("log") or (r["progress"] or {}).get("log") or [])
+    lines, best = [], None
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        step, loss = _int(e.get("step")), e.get("loss")
+        scores = [v for v in (e.get("val_esr") if isinstance(e.get("val_esr"), list) else [e.get("val_esr")])
+                  if _esr(v) is not None]
+        line = f"step {step:6d}"
+        if isinstance(loss, (int, float)) and not isinstance(loss, bool) and math.isfinite(loss):
+            line += f"  loss {loss:.4f}"
+        if scores:
+            mean = sum(scores) / len(scores)
+            line += f"  val ESR {mean:.4f}"
+            if best is None or mean < best:
+                best, line = mean, line + "  *best"
+        lines.append(line)
+    status = _status_text(r, s)
+    if not lines and r["status"] in ACTIVE:
+        status = "Getting the amps ready. Each evaluation shows here as training runs." if r["status"] != "starting" \
+            else "Starting on a GPU…"
+    if r["status"] == "done" and best is not None:
+        status = f"Done. Best validation ESR {best:.4f}. " + status
+    return "\n".join(lines + ([status] if status else []))
 
 
 def _status_text(r: dict, s: dict) -> str:

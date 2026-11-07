@@ -41,7 +41,7 @@ def stored_files(services):
 def test_account_summary(client, user):
     uid, h = user
     a = client.get("/api/account", headers=h).json()
-    assert a["email"] == "leaver@example.com" and a["balance"] == 34000 and a["uploads"] == 0 and a["active_runs"] == 0
+    assert "email" not in a and a["balance"] == 34000 and a["uploads"] == 0 and a["active_runs"] == 0
     assert client.get("/api/account").status_code == 401
 
 
@@ -54,8 +54,8 @@ def test_delete_account_removes_everything_but_the_books(client, services, user,
     upload(client, h2, "Theirs.nam", nam_bytes("theirs", 7))
     assert any(p.startswith("outputs/") for p in stored_files(services))
 
-    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "wrong@example.com"}).status_code == 400
-    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": " Leaver@Example.com "})
+    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"}).status_code == 400
+    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": " delete "})
     assert r.status_code == 200, r.text
 
     assert sql(dburi, "select count(*) from auth.users where id = %s", (uid,))[0][0] == 0
@@ -75,7 +75,7 @@ def test_delete_account_removes_everything_but_the_books(client, services, user,
 def test_delete_refused_while_training(client, services, user, dburi):
     uid, h = user
     run_id, token, _ = started(client, services, user)
-    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"})
+    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "DELETE"})
     assert r.status_code == 409 and "training" in r.json()["detail"]
     assert run_row(dburi, run_id)["status"] == "training"
     assert sql(dburi, "select count(*) from auth.users where id = %s", (uid,))[0][0] == 1
@@ -83,7 +83,7 @@ def test_delete_refused_while_training(client, services, user, dburi):
 
 def test_delete_account_with_no_profile(client, make_user, dburi):
     uid, h = make_user("never@example.com")  # signed in but never opened the dashboard
-    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "never@example.com"}).status_code == 200
+    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "DELETE"}).status_code == 200
     assert sql(dburi, "select count(*) from auth.users where id = %s", (uid,))[0][0] == 0
 
 
@@ -94,7 +94,7 @@ def test_auth_admin_failure_is_reported(client, services, user, dburi):
         def delete_user(self, user_id):
             raise RuntimeError("503")
     services.auth_admin = Down()
-    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"})
+    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "DELETE"})
     assert r.status_code == 502
 
 
@@ -242,7 +242,7 @@ def test_failed_run_files_are_deleted_with_the_account(client, services, user):
     client.put(ups["preview-a.wav"], content=b"RIFF")
     worker(client, "done", run_id, token, ok=True, steps_done=2000, files=[])  # no .nam: the run fails
     assert any(p.startswith(f"outputs/{uid}/") for p in stored_files(services))
-    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"}).status_code == 200
+    assert client.request("DELETE", "/api/account", headers=h, json={"confirm": "DELETE"}).status_code == 200
     assert not any(uid in p for p in stored_files(services))
 
 
@@ -263,7 +263,7 @@ def test_delete_refused_while_a_run_is_starting(client, services, user, dburi):
     a, b = two_models(client, h)
     client.post("/api/train", headers=h, json=blend("go", [a, b]))
     dispatch(services)  # now 'starting', waiting for a GPU
-    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "leaver@example.com"})
+    r = client.request("DELETE", "/api/account", headers=h, json={"confirm": "DELETE"})
     assert r.status_code == 409
 
 
