@@ -383,8 +383,7 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
 
 ## 8. Deploy
 
-**API host** (`server/README.md`, `server/LAUNCH.md`). The docs do not name the host, and LAUNCH.md:62 says it
-is still to be chosen (unverified as of this snapshot).
+**API host**: an AWS EC2 instance behind a Cloudflare Tunnel. The IDs, deploy steps and host layout are in `docs/operations.md`.
 - One process: `uvicorn server.app:app --port 8780` (`app.py:3`). With `BACKGROUND_LOOPS=1` the dispatcher and
   watchdog run in that process, so run only one such process (`server/README.md:93`).
 - Secrets live only in the host's secret store, never in the repo, the browser or the worker image
@@ -397,17 +396,17 @@ is still to be chosen (unverified as of this snapshot).
 - Cloudflare in front. The origin must accept Cloudflare traffic only (tunnel, mTLS, or firewall), because
   `client_ip` trusts `CF-Connecting-IP` (`server/LAUNCH.md:30-36`).
 - Dependencies: `server/requirements.txt` is compiled from `requirements.in`, with the command in its header.
-- Launch checklist: `server/LAUNCH.md`, sections 1 to 4.
+- Launch checklist: `server/LAUNCH.md`, sections 1 to 4. It was written before launch (it still says the host is
+  to be chosen); for the live setup, `docs/operations.md` wins.
 
 **RunPod worker** (`distill/DEPLOY.md`, `Dockerfile`, `.github/workflows/worker-image.yml`).
 - `Dockerfile`: pinned PyTorch 2.7.1 CUDA 12.8 base (digest pinned, line 11). It builds the renderer with
   `cargo build --release --locked` (lines 14-24), installs `distill/worker-requirements.txt` and runs `pip check`
   (lines 29-30), copies `distill/` only (line 36), and sets `CMD ["python", "-m", "distill", "worker"]` (line 38).
-- The workflow pushes `ghcr.io/<owner>/distill-worker:<branch>` and `:sha-<7 chars>` on pushes that touch
-  `distill/`, `qualification/runner/` or `qualification/pinned-core/`. RunPod pulls it with a registry credential
-  that can read packages. Keep credential values out of notes and chat.
-- RunPod can instead build from this repo's Dockerfile through its GitHub integration (`distill/DEPLOY.md:11-13`).
-- Endpoint (`distill/DEPLOY.md:143-144`): 16 GB GPU (RTX A4000 or 4000 Ada), execution timeout 65 minutes, one job
+- **Live setup:** RunPod builds the image from this repo's Dockerfile through its GitHub integration, from `main`
+  (`docs/operations.md` §1). The GHCR workflow `.github/workflows/worker-image.yml` is disabled in GitHub
+  (state `disabled_manually`); it is kept only as a fallback.
+- Endpoint as first planned (`distill/DEPLOY.md:143-144`; the live GPU list is in `docs/operations.md`): 16 GB GPU, execution timeout 65 minutes, one job
   per worker, `DISTILL_API_URL` set. On the API side, `MAX_IN_FLIGHT` should equal the endpoint's max workers,
   and `RUNPOD_TIMEOUT_S` should equal the endpoint timeout (`server/LAUNCH.md:22-26`, `config.py:65`).
 - Sizing check: the largest default run (30,000 steps, 8 models) has a time limit of about 2,000 s by

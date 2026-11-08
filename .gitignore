@@ -53,3 +53,6 @@ bench-output/
 *.zip
 !qualification/runner/tests/**/*.nam
 !qualification/pinned-core/tests/**/*.nam
+
+.DS_Store
+.claude/worktrees/
