@@ -155,9 +155,9 @@ is a later addition; at launch the user just resubmits for free.
 - **Time limits line up:** steps are capped at 100–60,000. At the measured ~28 steps/s, 60,000
   steps train in about 36 minutes, plus about 22 s of render per teacher (~3 minutes for 8). The
   hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
-  (60,000 steps, 8 teachers) gets about 60 minutes. `RUNPOD_TIMEOUT_S` on the API is 3900
-  (65 minutes); the live endpoint's own execution timeout is higher (12,000 s on 2026-11-08), so
-  the worker's time limit, not RunPod, ends an over-long run. If a much slower GPU type is ticked,
+  (60,000 steps, 8 teachers) gets about 60 minutes. `RUNPOD_TIMEOUT_S` on the API and the live
+  endpoint's own execution timeout are both 12,000 s (seen 2026-11-08), well above any offered run,
+  so the worker's time limit, not RunPod, ends an over-long run. If a much slower GPU type is ticked,
   lower the 28 to its speed first. An A2 (plugins) run's limit counts its steps 1.6x (above), and
   the API refuses a run whose limit plus 6.5 minutes of slack (start-up grace and file transfer)
   passes `RUNPOD_TIMEOUT_S`. Every run the dashboard offers fits: the longest, `a2` at 30,000

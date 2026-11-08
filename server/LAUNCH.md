@@ -24,7 +24,7 @@ the setup steps.
       - several GPU types ticked, so a sold-out type doesn't stop the queue;
       - execution timeout at least 65 minutes (above the longest run's hard limit, `time_limit`
         in `distill/worker.py`, so A2 runs of 30,000 steps with 8 teachers fit), and
-        `RUNPOD_TIMEOUT_S=3900` on the API (not above the endpoint's timeout);
+        `RUNPOD_TIMEOUT_S` on the API at or below the endpoint's timeout (both 12000 now);
       - account balance to match, and a **spend alert**.
 - [ ] **Lemon Squeezy:** store approved, one product per pack, the webhook pointed at
       `/webhooks/lemonsqueezy` with `order_created` and `order_refunded`, `CREDIT_PACKS` filled in.

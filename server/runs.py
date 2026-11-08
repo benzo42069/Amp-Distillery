@@ -685,9 +685,19 @@ def summary(r: dict, position: int | None = None, wait_s: float | None = None,
 
 
 def queue_info(c) -> tuple[dict, float]:
-    """Position of every queued run, and the expected seconds per position."""
-    queued = c.execute("select id from runs where status = 'queued' order by queued_at").fetchall()
-    pos = {r["id"]: i + 1 for i, r in enumerate(queued)}
+    """Position of every queued run, and the expected seconds per position.
+
+    A run's position counts only each account's oldest queued run ahead of it. An account's later
+    queued runs can't start before its first one has run, so they don't make anyone else's line
+    longer. (The oldest still counts while its account has a run on a GPU: when that run ends it
+    frees a slot, and the dispatcher usually gives the slot straight back to it.)"""
+    queued = c.execute("select id, user_id from runs where status = 'queued' order by queued_at, id").fetchall()
+    pos, ahead, seen = {}, 0, set()
+    for r in queued:
+        pos[r["id"]] = ahead + 1
+        if r["user_id"] not in seen:
+            ahead += 1
+            seen.add(r["user_id"])
     avg = c.execute("select avg(extract(epoch from finished_at - started_at)) as s from "
                     "(select finished_at, started_at from runs where status = 'done' and started_at is not null "
                     "order by finished_at desc limit 20) x").fetchone()["s"]

@@ -100,8 +100,8 @@ def test_a2_runs_are_measured_against_the_gpu_timeout_at_their_own_speed(client,
     assert r.status_code == 200, r.text
 
 
-def test_the_documented_65_minute_timeout_fits_every_offered_run():
-    """RUNPOD_TIMEOUT_S=3900 (65 minutes): the longest run the page offers, a2 at 30,000 steps with
+def test_every_offered_run_fits_a_65_minute_timeout():
+    """A 65-minute floor (live RUNPOD_TIMEOUT_S is 12000, so this leaves lots of room): the longest run the page offers, a2 at 30,000 steps with
     8 teachers, must pass the API's check at the GPU-measured A2 step cost."""
     from distill.worker import GRACE, time_limit
     from server.runs import TRANSFER_SLACK_S
