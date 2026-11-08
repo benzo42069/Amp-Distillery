@@ -104,6 +104,11 @@ button.ghost.apple::before { border-image: none; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
-/* Cloudflare Turnstile: only shows when Cloudflare wants a click (auth.js captcha()). */
+/* Cloudflare Turnstile (auth.js captcha()): invisible unless Cloudflare wants a click; then it
+   becomes a panel with a short note above the widget. */
 .captcha { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1000; }
-.captcha:empty { display: none; }
+.captcha-note { display: none; margin: 0 0 10px; color: var(--text); font-size: 14px; font-weight: 600; text-align: center; }
+.captcha.asking { padding: 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--accent-line);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .5); max-width: calc(100vw - 32px); }
+.captcha.asking .captcha-note { display: block; }
+@media (max-width: 340px) { .captcha.asking { padding: 12px 0; max-width: none; } }  /* the widget is 300 px and cannot shrink */
