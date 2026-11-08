@@ -719,3 +719,21 @@ def test_hosted_runs_only_take_the_offered_lengths(client, services, user):
     r = client.post("/api/train", headers=h, json=blend("quick", [a, b], steps=2000))
     assert r.status_code == 400 and "12,000 steps or 30,000 steps" in r.json()["detail"]
     assert client.post("/api/train", headers=h, json=blend("normal", [a, b], steps=12000)).status_code == 200
+
+
+def test_tone_bands_reach_the_queued_recipe(client, services, user, dburi):
+    """The dashboard's Tone bands send band_weights; the hosted API keeps them for the worker."""
+    uid, h = user
+    a, b = two_models(client, h)
+    body = blend("bands", [a, b])
+    body["teachers"][0]["band_weights"] = [100, 30, 50]
+    body["teachers"][1]["band_weights"] = [0, 70, 50]
+    r = client.post("/api/train", headers=h, json=body)
+    assert r.status_code == 200, r.text
+    recipe = run_row(dburi, r.json()["id"])["recipe"]
+    assert [t["band_weights"] for t in recipe["teachers"]] == [[100, 30, 50], [0, 70, 50]]
+    body = blend("bands2", [a, b])
+    for t in body["teachers"]:
+        t["band_weights"] = [0, 50, 50]
+    r = client.post("/api/train", headers=h, json=body)
+    assert r.status_code == 400 and "Every tone band" in r.text

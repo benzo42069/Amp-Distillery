@@ -226,6 +226,22 @@ button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
 .blend-row .rm { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 6px; border-radius: 7px; display: grid; place-items: center; }
 .blend-row .rm:hover { color: var(--bad); background: rgba(255, 107, 107, .12); }
 .blend-row .rm .i { width: 16px; height: 16px; }
+.blend-row.by-band input[type=range] { opacity: .35; cursor: not-allowed; }
+.blend-row.by-band .pct { color: var(--muted); font-size: 11.5px; }
+
+/* Tone bands: one row per model, a Low / Mid / High slider each, with that model's share of the band. */
+.bands { margin: -6px 0 18px; }
+.bands[hidden] { display: none; }
+.bands[open] { gap: 12px; }
+.band-grid { display: grid; gap: 6px; }
+.band-grid[hidden] { display: none; }
+.band-head, .band-row { display: grid; grid-template-columns: minmax(110px, 180px) repeat(3, minmax(0, 1fr)); gap: 14px; align-items: center; }
+.band-head { font-size: 11.5px; color: var(--muted); }
+.band-head b { color: var(--text); font-weight: 600; }
+.band-row .bl { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.band-row .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.bcell { display: grid; grid-template-columns: minmax(0, 1fr) 38px; gap: 6px; align-items: center; min-width: 0; }
+.bcell .pct { text-align: right; font-family: var(--mono); font-size: 12px; }
 
 .options { display: grid; gap: 14px; }
 .field { display: grid; gap: 6px; min-width: 0; }
@@ -385,6 +401,11 @@ pre.log {
   .blend-row .rm { grid-column: 4; grid-row: 1; }
   .blend-row input[type=range] { grid-column: 1 / 5; grid-row: 2; }
   .ab, .ab.single { grid-template-columns: 1fr; }
+  .band-head { display: none; }
+  .band-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding-top: 6px; }
+  .band-row .bl { grid-column: 1 / -1; }
+  .bcell { grid-template-columns: minmax(0, 1fr) 34px; }
+  .bcell::before { content: attr(data-band); grid-column: 1 / -1; font-size: 11px; color: var(--muted); }
 }
 @media (max-width: 600px) { #pickHint { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -41,6 +41,12 @@
       <div id="blendEmpty"><b>Click models in the library to add them</b>, up to 8. One model gives you a copy of it; two or more make a blend.</div>
       <div id="blendBar" class="blend-bar" hidden></div>
       <div id="blendList" class="blend-list"></div>
+      <details id="bandsBox" class="advanced bands" hidden>
+        <summary>Tone bands<span class="i i-chevron" aria-hidden="true"></span></summary>
+        <label class="check"><input type="checkbox" id="bandsOn"> Set each amp's share of the lows, mids and highs</label>
+        <p class="explain">Filters split each amp into Low (under 300 Hz), Mid (300 Hz to 2 kHz) and High (over 2 kHz), and each band is shared out by its own sliders. For example, one amp's lows with another's mids and highs. Each band keeps the level of the amps in it, so equal sliders sound like the plain blend.</p>
+        <div id="bandGrid" class="band-grid" hidden></div>
+      </details>
 
       <div class="options">
         <p class="explain">The amps play side by side, level-matched, mixed by your percentages. You get one .nam of that blend.</p>
