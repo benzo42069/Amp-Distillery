@@ -173,7 +173,7 @@ Per teacher, besides `path`, `label` and `weight`:
 | `a2-full`, `a2-lite` ("A2-Full only", "A2-Lite only") | One A2 size on its own, a plain WaveNet file. Faster to train than `a2` (one size, not two). | The NAM plugin; the **Slim** knob does nothing (only `a2` has both sizes). |
 
 An `a2` run trains both sizes together on the same audio (one combined network, the same as two
-separate runs but faster): about 1.3x the time of a Standard run on a GPU (1.6x on a CPU). Each size keeps its
+separate runs but faster): about 1.3x the time of a Standard run on the GPU measured (1.6x on a CPU). Each size keeps its
 own best checkpoint; the log's `val ESR` and the chart are A2-Full's, and `report.json` has both
 sizes under `val_esr_by_size` and `best_mean_val_esr_by_size`. Every A2 (plugins) export is also
 checked with `nam-qualification check` (every width and every Slim position) before it is written.
