@@ -212,7 +212,7 @@ function renderBlend() {
     const pct = el("span", { class: "pct" }, `${Math.round((100 * p.weight) / total)}%`);
     const label = el("input", {
       type: "text", value: p.label, maxlength: "32", "aria-label": "Label",
-      oninput: (e) => { p.label = e.target.value; p.auto = false; autoName(); validate(); },
+      oninput: (e) => { p.label = e.target.value; p.auto = false; autoName(); renderBandLabels(); validate(); },
     });
     const slider = el("input", {
       type: "range", min: "0", max: "100", value: String(p.weight), "aria-label": `Weight for ${p.label}`, style: `--fill:${color}`,
@@ -224,9 +224,69 @@ function renderBlend() {
       el("span", { class: "file", title: HOSTED ? p.file : p.path }, HOSTED ? p.file : p.path.split("/")[0]), slider, pct,
       el("button", { type: "button", class: "rm", "aria-label": `Remove ${p.label}`, onclick: () => togglePick(p) }, icon("remove"))));
   });
+  renderBands();
   renderBar();
   autoName();
   validate();
+}
+
+// Tone bands (train.py band_weights): with two or more models, each model can get its own share
+// of the Low / Mid / High bands (crossovers at 300 Hz and 2 kHz, distill/shaping.py). Then the
+// bands decide the blend and the overall sliders are off.
+const BANDS = [{ name: "Low", range: "under 300 Hz" }, { name: "Mid", range: "300 Hz–2 kHz" }, { name: "High", range: "over 2 kHz" }];
+const bandsActive = () => S.bandsOn && S.picked.length >= 2;
+const bandMean = (p) => Math.round((10 * p.bands.reduce((a, v) => a + v, 0)) / BANDS.length) / 10;
+function renderBands() {
+  const box = $("#bandsBox"), grid = $("#bandGrid");
+  if (!box) return;
+  box.hidden = S.picked.length < 2;
+  $("#bandsOn").checked = !!S.bandsOn;
+  grid.hidden = !bandsActive();
+  grid.replaceChildren();
+  document.querySelectorAll(".blend-row").forEach((r) => {
+    r.classList.toggle("by-band", bandsActive());
+    const s = r.querySelector("input[type=range]");
+    if (s) {
+      s.disabled = bandsActive();
+      if (bandsActive()) s.title = "Set by Tone bands below"; else s.removeAttribute("title");
+    }
+  });
+  if (!bandsActive()) { updatePcts(); return; }
+  grid.append(el("div", { class: "band-head" }, el("span"), ...BANDS.map((b) => el("span", {}, el("b", {}, b.name), ` ${b.range}`))));
+  S.picked.forEach((p, i) => {
+    if (!p.bands) p.bands = BANDS.map(() => p.weight);
+    const color = COLORS[i % COLORS.length];
+    grid.append(el("div", { class: "band-row" },
+      el("span", { class: "bl", title: p.label }, el("span", { class: "dot", style: `background:${color}` }), p.label),
+      ...BANDS.map((b, k) => {
+        const s = el("input", {
+          type: "range", min: "0", max: "100", value: String(p.bands[k]), "aria-label": `${b.name} share for ${p.label}`, style: `--fill:${color}`,
+          oninput: (e) => { p.bands[k] = +e.target.value; updateBandPcts(); renderBar(); validate(); },
+        });
+        paintRange(s);
+        return el("span", { class: "bcell", "data-band": b.name }, s, el("span", { class: "pct" }));
+      })));
+  });
+  updateBandPcts();
+}
+function updateBandPcts() {
+  const totals = BANDS.map((_, k) => S.picked.reduce((a, p) => a + (p.bands ? p.bands[k] : 0), 0));
+  document.querySelectorAll("#bandGrid .band-row").forEach((row, i) => {
+    row.querySelectorAll(".pct").forEach((e, k) => {
+      e.textContent = totals[k] ? `${Math.round((100 * S.picked[i].bands[k]) / totals[k])}%` : "0%";
+    });
+  });
+  document.querySelectorAll(".blend-row .pct").forEach((e) => { if (bandsActive()) e.textContent = "bands"; });
+  if (!bandsActive()) updatePcts();
+}
+function renderBandLabels() {
+  document.querySelectorAll("#bandGrid .band-row .bl").forEach((e, i) => {
+    const p = S.picked[i];
+    if (!p) return;
+    e.title = p.label;
+    e.lastChild.textContent = p.label;
+    e.parentElement.querySelectorAll("input[type=range]").forEach((s, k) => s.setAttribute("aria-label", `${BANDS[k].name} share for ${p.label}`));
+  });
 }
 function updatePcts() {
   const total = S.picked.reduce((a, p) => a + p.weight, 0) || 1;
@@ -237,7 +297,8 @@ function updatePcts() {
 function renderBar() {
   const bar = $("#blendBar");
   bar.hidden = S.picked.length < 2;
-  bar.replaceChildren(...S.picked.map((p, i) => el("div", { style: `flex-grow:${p.weight};background:${COLORS[i % COLORS.length]}`, title: p.label })));
+  const share = (p) => (bandsActive() ? bandMean(p) : p.weight);
+  bar.replaceChildren(...S.picked.map((p, i) => el("div", { style: `flex-grow:${share(p)};background:${COLORS[i % COLORS.length]}`, title: p.label })));
 }
 
 function validate() {
@@ -247,7 +308,10 @@ function validate() {
   if (!S.picked.length) problem = "";
   else if (labels.some((l) => !/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$/.test(l))) problem = "Labels: letters, numbers, spaces, - _ . only.";
   else if (new Set(labels).size !== labels.length) problem = "Each label must be different.";
-  else if (S.picked.every((p) => p.weight === 0)) problem = "Turn at least one slider up.";
+  else if (!bandsActive() && S.picked.every((p) => p.weight === 0)) problem = "Turn at least one slider up.";
+  else if (bandsActive() && BANDS.some((_, k) => S.picked.every((p) => !p.bands[k]))) {
+    problem = `Turn up at least one model in the ${BANDS.find((_, k) => S.picked.every((p) => !p.bands[k])).name} band.`;
+  }
   else if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$/.test($("#runName").value.trim())) problem = "Give the run a name.";
   else if (S.runs.some((r) => r.name === $("#runName").value.trim())) problem = `That name is already used. Try “${freeName($("#runName").value.trim())}”.`;
   else if (S.running && !HOSTED) problem = `“${S.running}” is training. Train unlocks when it ends.`;
@@ -300,8 +364,18 @@ function trainAgain(d) {
   for (const t of recipe.teachers || []) {
     const id = t.file || t.path;
     const row = S.library.find((r) => r.path === id || r.path === t.path);
-    if (row) picked.push({ path: row.path, file: row.file, label: t.label, auto: false, weight: Math.max(0, Math.min(100, Math.round(t.weight ?? 50))) });
+    if (row) picked.push({ path: row.path, file: row.file, label: t.label, auto: false, weight: Math.max(0, Number(t.weight ?? 50)),
+      bands: Array.isArray(t.band_weights) && t.band_weights.length === BANDS.length ? t.band_weights.map((v) => Math.max(0, Number(v))) : null });
   }
+  // Recipe files can use weights and band shares up to 1,000, or a 0-1 scale. Put every weight and
+  // share on the 0-100 sliders with one scale, so the blend stays the same, and never round a
+  // non-zero value down to 0 (that would drop an amp from a band).
+  const top = Math.max(0, ...picked.flatMap((p) => [p.weight, ...(p.bands || [])]));
+  const k = top > 100 || (top > 0 && top <= 1) ? 100 / top : 1;
+  const fit = (v) => (v > 0 ? Math.min(100, Math.max(1, Math.round(v * k))) : 0);
+  for (const p of picked) { p.weight = fit(p.weight); if (p.bands) p.bands = p.bands.map(fit); }
+  S.bandsOn = picked.some((p) => p.bands);
+  if (S.bandsOn) for (const p of picked) if (!p.bands) p.bands = BANDS.map(() => p.weight);
   const m = $("#trainMsg");
   if (!picked.length) { m.textContent = "The models from that run aren't in your library any more."; m.className = "msg err"; return; }
   S.picked = picked.slice(0, MAX_MODELS);
@@ -315,6 +389,7 @@ function trainAgain(d) {
   S.nameTouched = true;
   renderLibrary();
   renderBlend();
+  if (S.bandsOn && S.picked.length >= 2) $("#bandsBox").open = true;
   validate();
   if (picked.length < (recipe.teachers || []).length) { m.textContent = "Some models from that run aren't in your library any more; the rest are loaded."; m.className = "msg wait"; }
   document.getElementById("runName")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -332,7 +407,9 @@ async function train() {
   const mon = $("#autoMonitor").checked ? window.open("about:blank", "distill-monitor", MONITOR_FEATURES) : null;
   const body = {
     name: $("#runName").value.trim(), mode: "mix", student: $("#student").value, steps: +$("#steps").value,
-    teachers: S.picked.map((p) => ({ path: p.path, label: p.label.trim(), weight: p.weight })),
+    teachers: S.picked.map((p) => (bandsActive()
+      ? { path: p.path, label: p.label.trim(), weight: bandMean(p), band_weights: p.bands.slice() }
+      : { path: p.path, label: p.label.trim(), weight: p.weight })),
     input: $("#input").value.trim(), validation_input: $("#valInput").value.trim(),
     calibrate_input_dbu: $("#calib").value.trim(),
   };
@@ -436,7 +513,7 @@ function renderDetail(d, keepBlender) {
 
   const head = el("div", { class: "rd-head" },
     el("div", {}, el("h3", {}, s.name),
-      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${studentName(recipe.student)} · ${labels.join(", ")}`)));
+      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${studentName(recipe.student)} · ${labels.join(", ")}${(recipe.teachers || []).some((t) => t.band_weights) ? " · by tone band" : ""}`)));
   const btns = el("div", { class: "acts" });
   btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
   if (s.live && p.phase === "training" && !s.stop_requested) {
@@ -952,6 +1029,7 @@ async function boot() {
   $("#gearFilter").addEventListener("change", renderLibrary);
   $("#runName").addEventListener("input", () => { S.nameTouched = true; validate(); });
   $("#trainBtn").addEventListener("click", train);
+  $("#bandsOn").addEventListener("change", (e) => { S.bandsOn = e.target.checked; renderBands(); renderBar(); validate(); });
   renderBlend();
   try {
     const sig = await api("/api/signals");

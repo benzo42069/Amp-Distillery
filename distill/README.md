@@ -36,6 +36,9 @@ The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
 - **New blend:** set the percentages, choose a size (*Model sizes* below) and length, and press **Train**.
   The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
   training signal. Under *Advanced* you can point it at your guitar DI for testing.
+- **Tone bands** (two or more models): tick *Set each amp's share of the lows, mids and highs* to
+  give each amp its own Low (under 300 Hz), Mid and High (over 2 kHz) sliders, e.g. one amp's
+  lows with another's mids. The bands then decide the blend (`band_weights` below).
 - **Runs:** live progress and time left, an error chart, A/B players (target vs. your
   new model on held-out audio), `.nam` downloads and *Show in Finder*. **Stop and keep
   best** ends a run early and still exports the best model so far. For finished morph
@@ -158,7 +161,7 @@ Per teacher, besides `path`, `label` and `weight`:
 | Key | Default | Meaning |
 |---|---|---|
 | `drive_db` | 0 | Push this amp harder (positive) or back it off (negative) before mixing, like its input knob. Up to ±24 dB. |
-| `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High. Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. |
+| `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High (the dashboard's *Tone bands* sliders). Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. |
 
 ## Model sizes
 
