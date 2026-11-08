@@ -45,22 +45,10 @@ def render(path: Path, x: np.ndarray, tmp: Path, width: int = 0) -> np.ndarray:
 
 
 def check(path: Path, tmp: Path) -> dict:
-    r = subprocess.run([str(T.ensure_runner()), "check", str(path), str(tmp / "check")],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"nam-qualification check crashed: {r.stdout}{r.stderr}"
-    return json.loads(r.stdout)
+    return T.check(path, tmp / "check")
 
 
-def failures(result: dict) -> list:
-    """Everything a `nam-qualification check` row reports as failing."""
-    bad = [] if result["load"] == "passed" else [result]
-    for w in result["widths"]:
-        bad += [(w["width_index"], k) for k, v in w.items() if isinstance(v, dict) and v.get("pass") is False]
-        bad += [(w["width_index"], p["schedule"]) for p in w["partitions"] if not p["comparison"]["pass"]]
-        bad += [(w["width_index"], "dial", d) for d in w["dial_selection"] if d["actual_index"] != d["expected_index"]]
-        if w["processing_heap_operations_max"] != [0, 0]:
-            bad.append((w["width_index"], "heap", w["processing_heap_operations_max"]))
-    return bad
+failures = T.check_failures
 
 
 def signal(n: int, seed: int = 0) -> np.ndarray:

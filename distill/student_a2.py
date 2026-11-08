@@ -250,11 +250,153 @@ class A2Student(nn.Module):
         return m.eval()
 
 
+def _block_diag(ws: list[torch.Tensor]) -> torch.Tensor:
+    """Conv weights (out_i, in_i, k) as one (sum out, sum in, k) weight with zero off-diagonal blocks."""
+    n_in, off, rows = sum(w.shape[1] for w in ws), 0, []
+    for w in ws:
+        o, i, k = w.shape
+        rows.append(torch.cat([w.new_zeros(o, off, k), w, w.new_zeros(o, n_in - off - i, k)], 1))
+        off += i
+    return torch.cat(rows)
+
+
+# Official A2 releases (A2_SPEC.md §6): one SlimmableContainer holding A2-Lite then A2-Full.
+# Distill's "a2" student is that pack.
+A2_PACK = ("a2-lite", "a2-full")
+
+
+def uniform_max_values(n: int) -> list[float]:
+    """The trainer's "container_max_values": "uniform": (i + 1) / n, the last exactly 1.0."""
+    return [(i + 1) / n for i in range(n - 1)] + [1.0]
+
+
+class A2Pack(nn.Module):
+    """Several A2 students trained together on the same batches (losses summed, weights
+    independent), exported as one SlimmableContainer, smallest first (A2_SPEC.md §6).
+
+    `forward`, `neuron_contributions` and `neuron_layout` are those of the largest size: it is
+    what the monitor and the listening previews show. `outputs` gives every size, for training.
+    """
+
+    preset = "a2"
+
+    def __init__(self, sizes=A2_PACK, n_tones: int = 0, embed_dim: int = 8, subs=None, max_values=None):
+        super().__init__()
+        self.subs = nn.ModuleList(subs if subs is not None else
+                                  [A2Student(p, n_tones=n_tones, embed_dim=embed_dim) for p in sizes])
+        self.sizes = [m.preset for m in self.subs]
+        self.max_values = list(max_values or uniform_max_values(len(self.subs)))
+        if len(self.max_values) != len(self.subs):
+            raise ValueError("need one max_value per size")
+
+    @property
+    def main(self) -> A2Student:
+        return self.subs[-1]
+
+    @property
+    def tones(self):
+        return self.main.tones
+
+    @property
+    def receptive_field(self) -> int:
+        return max(m.receptive_field for m in self.subs)
+
+    @property
+    def neuron_layout(self):
+        return self.main.neuron_layout
+
+    def _crop(self, x, m):
+        return x[..., self.receptive_field - m.receptive_field:]
+
+    @property
+    def fusable(self) -> bool:
+        """Whether the sizes differ only in width, so `outputs` can run them as one network."""
+        same = ("kernel_sizes", "dilations", "activation", "negative_slope", "head_kernel_size")
+        return (all(m.spec["head_bias"] for m in self.subs)
+                and all(m.spec[k] == self.subs[0].spec[k] for m in self.subs for k in same))
+
+    def outputs(self, x, mix=None) -> list[torch.Tensor]:
+        """Every size's output on the same input (all the same length), for training.
+
+        Same-shaped sizes run as one wider network whose weights are block-diagonal copies of
+        each size's own parameters (as the NAM trainer's PackedWaveNet trains them, A2_SPEC.md §6):
+        the zero blocks keep the sizes independent, gradients reach each size's own parameters,
+        and it is one set of convolutions per layer instead of one per size."""
+        if not self.fusable:
+            return [m(self._crop(x, m), mix) for m in self.subs]
+        F = torch.nn.functional
+        subs = self.subs
+        x = x.unsqueeze(1)
+        h = F.conv1d(x, torch.cat([m.rechannel.weight for m in subs]))
+        tone = [m.tone_vector(mix) for m in subs]
+        acc = None
+        for li, first in enumerate(subs[0].layers):
+            ls = [m.layers[li] for m in subs]
+            z = F.conv1d(h, _block_diag([la.conv.weight for la in ls]), torch.cat([la.conv.bias for la in ls]),
+                         dilation=first.conv.dilation)
+            n = z.shape[-1]
+            z = z + F.conv1d(x[..., -n:], torch.cat([la.mixin.weight for la in ls]))
+            if tone[0] is not None:
+                z = z + torch.cat([la.embed(e) for la, e in zip(ls, tone)], -1).unsqueeze(-1)
+            a = first.act(z)
+            h = h[..., -n:] + F.conv1d(a, _block_diag([la.layer1x1.weight for la in ls]),
+                                       torch.cat([la.layer1x1.bias for la in ls]))
+            acc = a if acc is None else acc[..., -n:] + a
+        y = F.conv1d(acc, _block_diag([m.head.weight for m in subs]), torch.cat([m.head.bias for m in subs]))
+        y = y * torch.stack([m.head_scale for m in subs])[:, None]
+        return list(y.unbind(1))
+
+    def forward(self, x, mix=None):
+        return self.main(self._crop(x, self.main), mix)
+
+    @torch.no_grad()
+    def neuron_contributions(self, x, mix=None):
+        return self.main.neuron_contributions(self._crop(x, self.main), mix)
+
+    def export(self, mix: list[float] | None = None, metadata: dict | None = None,
+               sample_rate: int = 48000) -> dict:
+        """The SlimmableContainer .nam dict. As the trainer writes it: user and training
+        metadata and `weights_hash` on the container only; submodels carry only their date;
+        `sample_rate` on both (A2_SPEC.md §5)."""
+        subs = [dict(max_value=v, model=m.export(mix, None, sample_rate)) for v, m in zip(self.max_values, self.subs)]
+        meta = dict(subs[-1]["model"]["metadata"])  # the date
+        meta.update(metadata or {})
+        d = {"version": A2_VERSION, "metadata": meta, "architecture": "SlimmableContainer",
+             "config": {"submodels": subs}, "weights": [], "sample_rate": sample_rate}
+        meta["weights_hash"] = weights_hash(d)
+        return d
+
+    @classmethod
+    def from_nam(cls, d: dict) -> "A2Pack":
+        """Import a SlimmableContainer of A2 WaveNets (such as an official A2 release)."""
+        if d.get("architecture") != "SlimmableContainer":
+            raise UnsupportedA2Feature(f"architecture {d.get('architecture')!r} is not a SlimmableContainer")
+        _check_version(d)
+        subs = (d.get("config") or {}).get("submodels") or []
+        if not subs:
+            raise ValueError("malformed A2 .nam file: a container with no submodels")
+        values = [float(s["max_value"]) for s in subs]
+        # The player's own rules (A2_SPEC.md §8): strictly ascending, the last at least 1.0.
+        if any(b <= a for a, b in zip(values, values[1:])) or values[-1] < 1.0:
+            raise ValueError(f"malformed A2 .nam file: max_values {values} must rise strictly and end at >= 1.0")
+        return cls(subs=[A2Student.from_nam(s["model"]) for s in subs], max_values=values).eval()
+
+
 def _preset_name(spec: dict) -> str | None:
     for name, p in A2_PRESETS.items():
         if all(spec[k] == p[k] for k in p if k != "head_scale"):
             return name
     return None
+
+
+def _check_version(d: dict) -> None:
+    try:
+        major, minor = (int(v) for v in str(d.get("version", "0.0.0")).split(".")[:2])
+    except ValueError:
+        raise ValueError(f"malformed A2 .nam file: version {d.get('version')!r}") from None
+    if (major, minor) > (0, 7):  # NAM Core v0.6.0 refuses these too (A2_SPEC.md §5)
+        raise UnsupportedA2Feature(f"file version {d['version']} (NAM players load up to 0.7.x) "
+                                   "is not supported by the Distill A2 student")
 
 
 def parse_config(d: dict) -> dict:
@@ -266,13 +408,8 @@ def parse_config(d: dict) -> dict:
         raise ValueError(f"malformed A2 .nam file: {problem}")
 
     if d.get("architecture") != "WaveNet":
-        no(f"architecture {d.get('architecture')!r} (only a single WaveNet; containers are split first)")
-    try:
-        major, minor = (int(v) for v in str(d.get("version", "0.0.0")).split(".")[:2])
-    except ValueError:
-        bad(f"version {d.get('version')!r}")
-    if (major, minor) > (0, 7):  # NAM Core v0.6.0 refuses these too (A2_SPEC.md §5)
-        no(f"file version {d['version']} (NAM players load up to 0.7.x)")
+        no(f"architecture {d.get('architecture')!r} (only a single WaveNet; A2Pack.from_nam reads containers)")
+    _check_version(d)
     c = d["config"]
     if c.get("condition_dsp") is not None:
         no("condition_dsp")

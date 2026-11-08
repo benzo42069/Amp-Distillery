@@ -23,11 +23,13 @@ from . import teachers as T
 from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
 from .audio import load_di, read_wav, rms_db, write_wav16
 from .student import PRESETS, Student, save_nam
-from .student_a2 import A2_PRESETS, A2Student
+from .student_a2 import A2_PRESETS, A2Pack, A2Student
 
 RATE = 48000
-# Every student size: the A1 sizes (single-file, any NAM player) and the A2 sizes.
-STUDENTS = (*PRESETS, *A2_PRESETS)
+# Every student size: the A1 sizes (single-file, any NAM player), the single A2 sizes, and
+# "a2": the official A2 release layout, one file holding A2-Lite and A2-Full (A2_SPEC.md §6).
+A2_RELEASE = "a2"
+STUDENTS = (*PRESETS, *A2_PRESETS, A2_RELEASE)
 DEFAULT_SIGNAL = Path(__file__).resolve().parent / "signals" / "T3K-sweep-v3.wav"
 # Built-in DI clips the Listen section plays every run through (the capture sweep is never used).
 LISTEN_DIR = Path(__file__).resolve().parent / "signals" / "listen"
@@ -100,7 +102,7 @@ def preemph(x: torch.Tensor, c: float) -> torch.Tensor:
 
 
 @torch.no_grad()
-def predict(model: Student | A2Student, x: np.ndarray, mix, device, chunk: int = 1 << 16) -> np.ndarray:
+def predict(model: Student | A2Student | A2Pack, x: np.ndarray, mix, device, chunk: int = 1 << 16) -> np.ndarray:
     """Run a long signal through the student in chunks, with exact history."""
     rf = model.receptive_field
     xp = np.concatenate([np.zeros(rf - 1, np.float32), x])
@@ -405,15 +407,24 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: (r["lr_final"] / r["lr"]) ** (s / max(1, r["steps"])))
 
-    def evaluate():
+    def evaluate(m=model):
         model.eval()
         scores = []
         for i, t in enumerate(data["val_targets"]):
             mix = eye[i].tolist() if morph else None
-            y = predict(model, data["xv"], mix, device)
+            y = predict(m, data["xv"], mix, device)
             scores.append(float(np.mean((y - t) ** 2) / (np.mean(t ** 2) + 1e-10)))
         model.train()
         return scores
+
+    # A pack (the "a2" student) trains every size on the same batches, summing their losses,
+    # and keeps each size's own best weights (A2_SPEC.md §6). Its log and best are the largest
+    # size's; every size's scores are logged as well.
+    pack = isinstance(model, A2Pack)
+    best_sizes = [(float("inf"), None)] * len(model.subs) if pack else None
+
+    def loss_of(y, t):
+        return esr(y, t) + esr(preemph(y, r["preemph"]), preemph(t, r["preemph"]))
 
     log, best, t0 = [], (float("inf"), None), time.time()
     stop_file = run_dir / "STOP"
@@ -430,8 +441,11 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
         xb = xp[starts[:, None] + idx]
         which = torch.from_numpy(rng.integers(0, tg.shape[0], batch)).to(device)
         tb = tg[which[:, None], starts[:, None] + idx[:seg]]
-        yb = model(xb, eye[which] if morph else None)
-        loss = esr(yb, tb) + esr(preemph(yb, r["preemph"]), preemph(tb, r["preemph"]))
+        if pack:
+            loss = sum(loss_of(yb, tb) for yb in model.outputs(xb, eye[which] if morph else None))
+        else:
+            yb = model(xb, eye[which] if morph else None)
+            loss = esr(yb, tb) + esr(preemph(yb, r["preemph"]), preemph(tb, r["preemph"]))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -448,11 +462,22 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
             print(f"step {step:6d}  loss {float(loss.detach()):.4f}  "
                   f"({status['elapsed'] / 60:.1f} min, ~{status['eta'] / 60:.0f} min left)", flush=True)
         if evaluating:
-            scores = evaluate()
+            if pack:
+                by_size = [evaluate(m) for m in model.subs]
+                best_sizes = [keep_best(b, float(np.mean(sc)), m) for b, sc, m in zip(best_sizes, by_size, model.subs)]
+                scores = by_size[-1]
+            else:
+                scores = evaluate()
             mean = float(np.mean(scores))
             log.append(dict(step=step, loss=float(loss.detach()), val_esr=scores, seconds=time.time() - t0))
+            if pack:
+                log[-1]["val_esr_by_size"] = dict(zip(model.sizes, by_size))
             flag = ""
-            if mean < best[0]:
+            if pack:
+                if best_sizes[-1][0] < best[0]:
+                    flag = "  *best"
+                best = (best_sizes[-1][0], pack_state(best_sizes))
+            elif mean < best[0]:
                 best = (mean, {k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
                 flag = "  *best"
             eta = (time.time() - t0) / step * (r["steps"] - step)
@@ -486,6 +511,8 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     report = dict(name=name, mode=r["mode"], student=r["student"], device=str(device),
                   best_mean_val_esr=best[0], teachers=data["jobs"], log=log, listen=listen,
                   recipe={k: v for k, v in r.items() if not k.startswith("_")})
+    if pack:
+        report["best_mean_val_esr_by_size"] = dict(zip(model.sizes, (b for b, _ in best_sizes)))
     (run_dir / "report.json").write_text(json.dumps(report, indent=1))
 
     # Exports: the blend itself (mix), or each tone plus any requested blends (morph).
@@ -621,21 +648,35 @@ def _safe(s: str) -> str:
     return "".join(c if c.isalnum() or c in "-_. " else "_" for c in s).strip()
 
 
-def make_student(preset: str, n_tones: int = 0, embed_dim: int = 8) -> Student | A2Student:
-    """The student for a recipe's `student` name: an A2 size, or one of the A1 sizes."""
+def keep_best(best: tuple, score: float, module: torch.nn.Module) -> tuple:
+    """(score, weights) of whichever is better: `best` so far, or `module` as it is now."""
+    if score < best[0]:
+        return score, {k: v.detach().cpu().clone() for k, v in module.state_dict().items()}
+    return best
+
+
+def pack_state(best_sizes: list[tuple]) -> dict:
+    """An A2Pack state dict made of each size's own best weights."""
+    return {f"subs.{i}.{k}": v for i, (_, st) in enumerate(best_sizes) for k, v in st.items()}
+
+
+def make_student(preset: str, n_tones: int = 0, embed_dim: int = 8) -> Student | A2Student | A2Pack:
+    """The student for a recipe's `student` name: the A2 release pack, an A2 size, or an A1 size."""
+    if preset == A2_RELEASE:
+        return A2Pack(n_tones=n_tones, embed_dim=embed_dim)
     if preset in A2_PRESETS:
         return A2Student(preset, n_tones=n_tones, embed_dim=embed_dim)
     return Student(preset, n_tones=n_tones, embed_dim=embed_dim)
 
 
-def load_student(run_dir: Path) -> tuple[Student | A2Student, dict]:
+def load_student(run_dir: Path) -> tuple[Student | A2Student | A2Pack, dict]:
     ck = torch.load(Path(run_dir) / "student.pt", map_location="cpu")
     m = make_student(ck["preset"], n_tones=ck["n_tones"], embed_dim=ck["embed_dim"])
     m.load_state_dict(ck["state"])
     return m.eval(), ck
 
 
-def export(run_dir: Path, weights, filename: str, model: Student | A2Student | None = None) -> Path:
+def export(run_dir: Path, weights, filename: str, model: Student | A2Student | A2Pack | None = None) -> Path:
     """Write a .nam for a blend point and check it against the Rust runtime."""
     run_dir = Path(run_dir)
     if model is None:
@@ -660,20 +701,32 @@ def export(run_dir: Path, weights, filename: str, model: Student | A2Student | N
     return out
 
 
-def _verify(model: Student | A2Student, path: Path, weights) -> None:
+def _verify(model: Student | A2Student | A2Pack, path: Path, weights) -> None:
+    """Every width of the file must play its own trained model (torch vs the Rust runtime). A
+    container also has to pass `nam-qualification check`: every width, every dial position,
+    container vs standalone submodel, reset and block sizes."""
     rng = np.random.default_rng(1)
     x = (0.3 * rng.standard_normal(RATE // 2)).astype(np.float32)
-    y_torch = predict(model, x, weights, torch.device("cpu"))
+    widths = list(model.subs) if isinstance(model, A2Pack) else [model]
     tmp = path.with_suffix(".verify.f32")
     x.astype("<f4").tofile(tmp)
     try:
         import subprocess
-        subprocess.run([str(T.ensure_runner()), "render", str(path), "0", str(tmp), str(tmp) + ".out",
-                        "512", str(T.WARMUP)], check=True, capture_output=True)
-        y_rust = np.fromfile(str(tmp) + ".out", "<f4")
+        for w, m in enumerate(widths):
+            y_torch = predict(m, x, weights, torch.device("cpu"))
+            subprocess.run([str(T.ensure_runner()), "render", str(path), str(w), str(tmp), str(tmp) + ".out",
+                            "512", str(T.WARMUP)], check=True, capture_output=True)
+            y_rust = np.fromfile(str(tmp) + ".out", "<f4")
+            err = float(np.max(np.abs(y_rust - y_torch)))
+            if err > 1e-4:
+                which = f" (width {w}, {m.preset})" if len(widths) > 1 else ""
+                raise RuntimeError(f"{path.name}: exported file disagrees with the trained model{which} (max error {err})")
     finally:
         tmp.unlink(missing_ok=True)
         Path(str(tmp) + ".out").unlink(missing_ok=True)
-    err = float(np.max(np.abs(y_rust - y_torch)))
-    if err > 1e-4:
-        raise RuntimeError(f"{path.name}: exported file disagrees with the trained model (max error {err})")
+    if len(widths) > 1:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="distill-check-") as d:
+            bad = T.check_failures(T.check(path, d))
+        if bad:
+            raise RuntimeError(f"{path.name}: nam-qualification check failed: {bad[:5]}")

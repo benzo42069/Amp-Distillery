@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 # Every student size train.py accepts (train.STUDENTS; named here so --help needs no torch).
-STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full")
+STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full", "a2")
 
 
 def cmd_list(a):
