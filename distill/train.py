@@ -55,10 +55,13 @@ def pick_device(name: str) -> torch.device:
     return torch.device("cpu")
 
 
-def load_recipe(path: str | Path) -> dict:
+def load_recipe(path: str | Path, student: str | None = None) -> dict:
+    """Read and check a recipe; `student` (e.g. `train --student`) replaces the recipe's size."""
     path = Path(path)
     r = dict(DEFAULTS)
     r.update(json.loads(path.read_text()))
+    if student:
+        r["student"] = student
     r["_dir"] = str(path.resolve().parent)
     if not r.get("input"):
         r["input"] = str(DEFAULT_SIGNAL)
@@ -374,13 +377,9 @@ def write_listening(run_dir: Path, clips: list[dict], model, device, labels: lis
 
 def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None,
           student: str | None = None) -> Path:
-    r = load_recipe(recipe_path)
+    r = load_recipe(recipe_path, student)
     if steps:
         r["steps"] = steps
-    if student:
-        if student not in STUDENTS:
-            raise ValueError(f"unknown student {student!r}; choose from {', '.join(STUDENTS)}")
-        r["student"] = student
     name = r.get("name") or Path(recipe_path).stem
     run_dir = Path(out_root or (T.REPO / "runs")) / name
     run_dir.mkdir(parents=True, exist_ok=True)

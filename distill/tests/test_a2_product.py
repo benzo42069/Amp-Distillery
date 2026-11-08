@@ -82,3 +82,11 @@ def test_train_rejects_an_unknown_override(tmp_path):
     p.write_text(json.dumps(dict(name="x", mode="mix", teachers=[dict(path="a.nam", weight=1)])))
     with pytest.raises(ValueError, match="unknown student"):
         TR.train(p, tmp_path / "runs", student="a2-huge")
+
+
+def test_override_replaces_the_recipes_size_before_it_is_checked(tmp_path):
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(dict(name="x", mode="mix", student="old-size", teachers=[dict(path="a.nam")])))
+    with pytest.raises(ValueError, match="unknown student 'old-size'"):
+        TR.load_recipe(p)
+    assert TR.load_recipe(p, "a2")["student"] == "a2"

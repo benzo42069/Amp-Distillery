@@ -166,14 +166,14 @@ Per teacher, besides `path`, `label` and `weight`:
 |---|---|---|
 | **A2 (plugins)**, `a2` | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | A current NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
 | A1 `standard` (recommended A1), `lite`, `feather` | One model. | Any NAM player, including older plugins. |
-| A1 `nano` | The smallest single model. | Pedals and other hardware players (e.g. Nano), and any plugin. |
+| A1 `nano` | The smallest single model. | Pedals and other hardware players, and any plugin. |
 | `a2-lite`, `a2-full` (command line only) | One A2 size on its own, a plain WaveNet file. | Players that support A2's layers. |
 
 An `a2` run trains both sizes together on the same audio (one combined network, the same as two
 separate runs but faster): about 1.6x the time of a Standard run on a CPU. Each size keeps its
 own best checkpoint; the log's `val ESR` and the chart are A2-Full's, and `report.json` has both
-sizes under `val_esr_by_size` and `best_mean_val_esr_by_size`. Every A2 export is also checked
-with `nam-qualification check` (every width and every Slim position) before it is written.
+sizes under `val_esr_by_size` and `best_mean_val_esr_by_size`. Every A2 (plugins) export is also
+checked with `nam-qualification check` (every width and every Slim position) before it is written.
 
 ## How good is it?
 

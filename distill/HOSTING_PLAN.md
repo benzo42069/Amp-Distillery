@@ -153,9 +153,11 @@ is a later addition; at launch the user just resubmits for free.
   (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
   65 minutes. If a slower GPU type is ticked (the A4000 wasn't measured), lower the 28 to its
   speed first. An A2 (plugins) run's limit counts its steps double (above), so with the
-  65-minute endpoint timeout the API refuses the longest A2 runs (for example 30,000 steps with 8
-  teachers) as "longer than our GPUs allow". Raising the endpoint timeout to 120 minutes (and
-  `RUNPOD_TIMEOUT_S` with it) would admit every A2 run; not changed yet.
+  65-minute endpoint timeout the API refuses A2 runs of 30,000 steps with 6 or more teachers as
+  "longer than our GPUs allow". Raising the endpoint timeout to 120 minutes (and
+  `RUNPOD_TIMEOUT_S` with it) would admit every A2 run at the offered lengths (12,000 and
+  30,000 steps); not changed yet. Deploy the worker image before the API that offers `a2`: an
+  older worker rejects the size and would time the run as Standard.
 
 ## 6. GPU worker
 

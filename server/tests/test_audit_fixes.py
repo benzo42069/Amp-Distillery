@@ -87,6 +87,19 @@ def test_runs_longer_than_the_gpu_timeout_are_refused(client, services, user):
     assert client.post("/api/train", headers=h, json=blend("long", [a, b])).status_code == 200
 
 
+def test_a2_runs_are_measured_against_the_gpu_timeout_at_their_own_speed(client, services, user):
+    """An "a2" run trains two sizes, so it needs more GPU time than the same Standard run: with
+    a 25-minute timeout, 12,000 steps fit as Standard (about 20 minutes) but not as a2 (about 31)."""
+    from .test_m3_runs import blend, two_models
+    uid, h = user
+    a, b = two_models(client, h)
+    services.settings.runpod_timeout_s = 1500
+    r = client.post("/api/train", headers=h, json=blend("a2", [a, b], steps=12000, student="a2"))
+    assert r.status_code == 400 and "longer than our GPUs allow" in r.text
+    r = client.post("/api/train", headers=h, json=blend("std", [a, b], steps=12000, student="standard"))
+    assert r.status_code == 200, r.text
+
+
 # B3 / B4: DIs with a lying header or broken float samples are refused at upload.
 def _wav(path, data: bytes, tag=1, channels=1, rate=48000, bits=16, align=None, declared=None):
     import struct
