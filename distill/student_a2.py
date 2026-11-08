@@ -211,6 +211,8 @@ class A2Student(nn.Module):
     def export_weights(self, mix: list[float] | None = None) -> list[float]:
         """The flat weight blob in NAM Core order (A2_SPEC.md §4), tone folded into biases."""
         e = None
+        if self.tones is None and mix is not None:
+            raise ValueError("this student has no tones; export it without blend weights")
         if self.tones is not None:
             if mix is None:
                 raise ValueError("this student has tones; pass blend weights to export")
@@ -235,9 +237,8 @@ class A2Student(nn.Module):
         meta = {"date": dict(year=now.year, month=now.month, day=now.day, hour=now.hour,
                              minute=now.minute, second=now.second)}
         meta.update(metadata or {})
-        d = {"version": A2_VERSION, "metadata": meta, "architecture": "WaveNet",
-             "config": self.config(), "weights": self.export_weights(mix), "sample_rate": sample_rate}
-        return d
+        return {"version": A2_VERSION, "metadata": meta, "architecture": "WaveNet",
+                "config": self.config(), "weights": self.export_weights(mix), "sample_rate": sample_rate}
 
     @classmethod
     def from_nam(cls, d: dict) -> "A2Student":
@@ -261,8 +262,17 @@ def parse_config(d: dict) -> dict:
     def no(feature):
         raise UnsupportedA2Feature(f"{feature} is not supported by the Distill A2 student")
 
+    def bad(problem):
+        raise ValueError(f"malformed A2 .nam file: {problem}")
+
     if d.get("architecture") != "WaveNet":
         no(f"architecture {d.get('architecture')!r} (only a single WaveNet; containers are split first)")
+    try:
+        major, minor = (int(v) for v in str(d.get("version", "0.0.0")).split(".")[:2])
+    except ValueError:
+        bad(f"version {d.get('version')!r}")
+    if (major, minor) > (0, 7):  # NAM Core v0.6.0 refuses these too (A2_SPEC.md §5)
+        no(f"file version {d['version']} (NAM players load up to 0.7.x)")
     c = d["config"]
     if c.get("condition_dsp") is not None:
         no("condition_dsp")
@@ -291,25 +301,42 @@ def parse_config(d: dict) -> dict:
             no(f"FiLM ({f})")
     if (la.get("head1x1") or {}).get("active"):
         no("head1x1")
-    l1 = la.get("layer1x1") or {}
-    if not l1.get("active") or l1.get("groups", 1) != 1:
+    l1 = la.get("layer1x1") or {}  # NAM Core defaults layer1x1 to active, groups 1
+    if not l1.get("active", True) or l1.get("groups", 1) != 1:
         no("an inactive or grouped layer1x1")
-    head = la.get("head") or {}
+    head = la.get("head")
+    if not isinstance(head, dict):
+        bad("the layer array has no head object")
+    if "kernel_size" not in head:
+        bad("the layer-array head has no kernel_size")
     if head.get("out_channels") != 1 or head.get("head_dilation", 1) != 1:
         no("a layer-array head other than one output channel, dilation 1")
-    dil = la["dilations"]
-    ks = la.get("kernel_sizes") or [la["kernel_size"]] * len(dil)
+    dil = la.get("dilations") or bad("no dilations")
+    if ("kernel_size" in la) == ("kernel_sizes" in la):
+        bad("a layer array needs exactly one of kernel_size and kernel_sizes")
+    ks = la["kernel_sizes"] if "kernel_sizes" in la else [la["kernel_size"]] * len(dil)
+    if len(ks) != len(dil):
+        bad(f"{len(ks)} kernel_sizes for {len(dil)} layers")
     acts = la["activation"] if isinstance(la["activation"], list) else [la["activation"]] * len(dil)
-    acts = [{"type": a} if isinstance(a, str) else a for a in acts]
+    if len(acts) != len(dil):
+        bad(f"{len(acts)} activations for {len(dil)} layers")
+
+    def norm(a):
+        a = {"type": a} if isinstance(a, str) else a
+        if a.get("type") == "LeakyReLU":  # an omitted or null slope means 0.01, as in NAM Core
+            slope = a.get("negative_slope")
+            return ("LeakyReLU", LEAKY_SLOPE if slope is None else float(slope))
+        return (a.get("type"), None)
+
+    acts = [norm(a) for a in acts]
     if any(a != acts[0] for a in acts):
         no("different activations per layer")
-    name = acts[0]["type"]
-    slope = acts[0].get("negative_slope", LEAKY_SLOPE) if name == "LeakyReLU" else None
+    name, slope = acts[0]
     _activation(name, slope)  # rejects unsupported activations
     channels = la["channels"]
     return dict(channels=channels, bottleneck=la.get("bottleneck", channels), kernel_sizes=list(ks),
                 dilations=list(dil), activation=name, negative_slope=slope,
-                head_kernel_size=head.get("kernel_size", 1), head_bias=head.get("bias", True),
+                head_kernel_size=head["kernel_size"], head_bias=head.get("bias", True),
                 head_scale=c.get("head_scale", A2_HEAD_SCALE))
 
 

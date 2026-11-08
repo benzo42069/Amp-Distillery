@@ -50,20 +50,37 @@ def _exports(mod) -> dict[str, bytes]:
     return out
 
 
+def _golden_torch() -> bool:
+    return torch.__version__.split("+")[0].split(".")[:2] == ["2", "15"]
+
+
+def _main_source() -> str | None:
+    try:
+        return subprocess.run(["git", "show", "origin/main:distill/student.py"], cwd=T.REPO,
+                              capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def test_some_a1_check_runs():
+    """Never let both checks below skip silently: one of them must be able to run."""
+    assert _golden_torch() or _main_source() is not None, (
+        "neither torch 2.15 (golden hashes) nor origin/main (git) is available; "
+        "run `git fetch origin main` so the A1 regression can be checked")
+
+
 def test_a1_export_matches_recorded_main_hashes(monkeypatch):
+    if not _golden_torch():
+        pytest.skip(f"golden hashes were recorded with torch 2.15 (random init); this is {torch.__version__}")
     monkeypatch.setattr(S, "datetime", _FixedDate)
     got = {k: hashlib.sha256(v).hexdigest() for k, v in _exports(S).items()}
-    if torch.__version__.split("+")[0].split(".")[:2] != ["2", "15"]:
-        pytest.skip(f"golden hashes were recorded with torch 2.15 (random init); this is {torch.__version__}")
     assert got == GOLDEN
 
 
 def test_a1_export_is_byte_identical_to_main_student_py(monkeypatch, tmp_path):
-    try:
-        src = subprocess.run(["git", "show", "origin/main:distill/student.py"], cwd=T.REPO,
-                             capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        pytest.skip("git or origin/main not available")
+    src = _main_source()
+    if src is None:
+        pytest.skip("git or origin/main not available (test_some_a1_check_runs guards against both skipping)")
     path = tmp_path / "student_main.py"
     path.write_text(src)
     spec = importlib.util.spec_from_file_location("student_main", path)

@@ -4,6 +4,9 @@
     torch reproduces their oracle outputs in the steady state (<= 1e-5);
 (b) a random-weight student, exported and rendered by nam-qualification, matches torch;
 (c) importing an export gives back the same weights.
+
+The renderer tests need the Rust binary (qualification/runner, built on first use by
+teachers.ensure_runner with `cargo build --release`); they fail, not skip, without it.
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ def render(path: Path, x: np.ndarray, tmp: Path, width: int = 0) -> np.ndarray:
 def check(path: Path, tmp: Path) -> dict:
     r = subprocess.run([str(T.ensure_runner()), "check", str(path), str(tmp / "check")],
                        capture_output=True, text=True)
+    assert r.returncode == 0, f"nam-qualification check crashed: {r.stdout}{r.stderr}"
     return json.loads(r.stdout)
 
 
@@ -108,6 +112,58 @@ def _upstream():
     d = json.loads((HERE / "upstream_a2_random.nam").read_text())
     x = np.fromfile(HERE / "upstream_a2_input.f32", "<f4")
     return d, x
+
+
+def test_runtime_head_scale_is_the_last_weight():
+    """NAM runs on the blob's last weight, not config.head_scale. A file whose config field
+    disagrees still plays like the oracle, and keeps its config value on export."""
+    d = json.loads((CORE_FIXTURES / "conv_head.nam").read_text())
+    d["config"]["head_scale"] = 7.0
+    m = A2Student.from_nam(d)
+    x = np.array(json.loads((CORE_FIXTURES / "input_conv_head.json").read_text()), np.float32)
+    want = np.array(json.loads((CORE_FIXTURES / "expected_conv_head.json").read_text()), np.float32)
+    rf = m.receptive_field
+    assert np.max(np.abs(stream(m, x)[rf:] - want[rf:])) <= TOL
+    assert m.config()["head_scale"] == 7.0
+    assert m.export_weights()[-1] == pytest.approx(d["weights"][-1])
+
+
+def _edit(edit):
+    d = A2Student("a2-lite").export()
+    edit(d["config"]["layers"][0], d)
+    return d
+
+
+@pytest.mark.parametrize("edit,error,match", [
+    (lambda la, d: d.update(version="0.8.0"), UnsupportedA2Feature, "file version"),
+    (lambda la, d: la.update(kernel_size=6), ValueError, "exactly one of kernel_size"),
+    (lambda la, d: la.update(activation=la["activation"][:5]), ValueError, "5 activations"),
+    (lambda la, d: la.update(kernel_sizes=la["kernel_sizes"][:5]), ValueError, "5 kernel_sizes"),
+    (lambda la, d: la.pop("head"), ValueError, "no head"),
+    (lambda la, d: la["head"].pop("kernel_size"), ValueError, "no kernel_size"),
+    (lambda la, d: la["activation"].__setitem__(3, {"type": "Tanh"}), UnsupportedA2Feature, "different activations"),
+    (lambda la, d: la.update(activation=[{"type": "ReLU"}] * 23), UnsupportedA2Feature, "ReLU"),
+])
+def test_malformed_or_unsupported_configs_fail_clearly(edit, error, match):
+    with pytest.raises(error, match=match):
+        A2Student.from_nam(_edit(edit))
+
+
+@pytest.mark.parametrize("edit", [
+    lambda la, d: la.pop("layer1x1"),                                       # defaults to active
+    lambda la, d: la["activation"].__setitem__(0, {"type": "LeakyReLU"}),   # slope omitted = 0.01
+    lambda la, d: la["activation"].__setitem__(1, {"type": "LeakyReLU", "negative_slope": None}),
+    lambda la, d: la.update(activation="LeakyReLU"),                        # one string for all
+])
+def test_equivalent_spellings_import(edit):
+    m = A2Student.from_nam(_edit(edit))
+    assert m.preset == "a2-lite"
+    assert m.spec["negative_slope"] == 0.01
+
+
+def test_export_rejects_blend_weights_without_tones():
+    with pytest.raises(ValueError, match="no tones"):
+        A2Student("a2-lite").export([1.0])
 
 
 @pytest.mark.parametrize("index,preset", [(0, "a2-lite"), (1, "a2-full")])
