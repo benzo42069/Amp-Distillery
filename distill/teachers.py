@@ -65,8 +65,11 @@ def check_failures(result: dict) -> list:
         bad += [(w["width_index"], k) for k, v in w.items() if isinstance(v, dict) and v.get("pass") is False]
         bad += [(w["width_index"], p["schedule"]) for p in w["partitions"] if not p["comparison"]["pass"]]
         bad += [(w["width_index"], "dial", d) for d in w["dial_selection"] if d["actual_index"] != d["expected_index"]]
-        if w["processing_heap_operations_max"] != [0, 0]:
-            bad.append((w["width_index"], "heap", w["processing_heap_operations_max"]))
+        if not w["output_finite"]:
+            bad.append((w["width_index"], "output_finite"))
+        for k in ("processing_heap_operations_max", "reset_heap_operations", "cold_reset_heap_operations"):
+            if w[k] != [0, 0]:
+                bad.append((w["width_index"], k, w[k]))
     return bad
 
 

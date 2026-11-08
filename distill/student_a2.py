@@ -321,7 +321,9 @@ class A2Pack(nn.Module):
         Same-shaped sizes run as one wider network whose weights are block-diagonal copies of
         each size's own parameters (as the NAM trainer's PackedWaveNet trains them, A2_SPEC.md §6):
         the zero blocks keep the sizes independent, gradients reach each size's own parameters,
-        and it is one set of convolutions per layer instead of one per size."""
+        and it is one set of convolutions per layer instead of one per size. One limit: zero
+        blocks do not isolate inf/NaN (0 * inf = NaN), so a size that has already diverged also
+        makes the others' outputs non-finite, where separate runs would not."""
         if not self.fusable:
             return [m(self._crop(x, m), mix) for m in self.subs]
         F = torch.nn.functional

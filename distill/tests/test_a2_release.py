@@ -13,6 +13,7 @@ metadata and weights_hash on the container only. Checked here:
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -175,3 +176,20 @@ def test_export_rejects_a_file_that_fails_check(tmp_path, monkeypatch):
     path.write_text(json.dumps(pack.export(None, dict(name="x"))))
     with pytest.raises(RuntimeError, match="check failed"):
         TR._verify(pack, path, None)
+
+
+def test_pack_state_names_a_size_with_no_finite_score():
+    with pytest.raises(RuntimeError, match="size 0 of the pack produced no finite"):
+        TR.pack_state([(float("inf"), None), (0.1, {})])
+
+
+def test_verify_rejects_non_finite_output(tmp_path):
+    """A model whose output is NaN (both torch and the file) must not pass as "agreeing"."""
+    m = A2Student("a2-lite")
+    with torch.no_grad():
+        m.head.bias.fill_(float("nan"))
+    path = tmp_path / "nan.nam"
+    path.write_text(json.dumps(m.export(None, dict(name="nan"))))
+    # Either the runner refuses it (non-finite render) or the parity check does.
+    with pytest.raises((RuntimeError, subprocess.CalledProcessError)):
+        TR._verify(m, path, None)

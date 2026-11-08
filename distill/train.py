@@ -657,6 +657,9 @@ def keep_best(best: tuple, score: float, module: torch.nn.Module) -> tuple:
 
 def pack_state(best_sizes: list[tuple]) -> dict:
     """An A2Pack state dict made of each size's own best weights."""
+    for i, (score, st) in enumerate(best_sizes):
+        if st is None:
+            raise RuntimeError(f"size {i} of the pack produced no finite validation score (training diverged)")
     return {f"subs.{i}.{k}": v for i, (_, st) in enumerate(best_sizes) for k, v in st.items()}
 
 
@@ -718,7 +721,7 @@ def _verify(model: Student | A2Student | A2Pack, path: Path, weights) -> None:
                             "512", str(T.WARMUP)], check=True, capture_output=True)
             y_rust = np.fromfile(str(tmp) + ".out", "<f4")
             err = float(np.max(np.abs(y_rust - y_torch)))
-            if err > 1e-4:
+            if not np.isfinite(err) or err > 1e-4:
                 which = f" (width {w}, {m.preset})" if len(widths) > 1 else ""
                 raise RuntimeError(f"{path.name}: exported file disagrees with the trained model{which} (max error {err})")
     finally:
