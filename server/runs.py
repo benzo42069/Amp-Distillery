@@ -289,7 +289,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             # The worker finished but its /worker/done never arrived (B7): if the model is in
             # storage, finish the run with what it reported last instead of failing it later.
             if _recover_finished(db, storage, r):
-                did.append(f"finished {r['id']} from storage (done post lost)")
+                did.append(f"settled {r['id']} from storage (done post lost)")
                 continue
         if r["status"] == "starting" and r["age"] > STUCK_STARTING_S and not (job and job[0] in JOB_DEAD) \
                 and _int((r["progress"] or {}).get("gpu_retries")) < GPU_RETRIES:
@@ -409,8 +409,11 @@ def _recover_finished(db, storage, r) -> bool:
     if not any(n.endswith(".nam") for n in present):
         return False
     report = _read_report(storage, prefix) if "report.json" in present else None
-    if _wrong_size(r["student"], report):
-        return False  # never deliver it; the watchdog fails the run and returns the credits
+    if _wrong_size(r["student"], report):  # never deliver it: fail the run now and return the credits
+        with db.tx() as c:
+            _finish_failed(c, r["id"], ("training", "exporting"), WRONG_SIZE_MSG,
+                           internal=f"ordered {r['student']}, worker trained {report['student']}")
+        return True
     # The worker's done post was lost, so its step count is too. The report's last evaluation is
     # a floor; with no report, a .nam that exists means training ran, so charge the full run
     # (never more than was held) rather than whatever progress post happened to arrive last.
@@ -592,8 +595,7 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     ordered = (run["recipe"] or {}).get("student") or "standard"
     if _wrong_size(ordered, report):
         with db.tx() as c:
-            _finish_failed(c, run_id, ("training", "exporting"), "The GPU was still on an older version and trained "
-                           "the wrong model size. Your credits were returned. Please try again in a few minutes.",
+            _finish_failed(c, run_id, ("training", "exporting"), WRONG_SIZE_MSG,
                            internal=f"ordered {ordered}, worker trained {report['student']}")
         return dict(ok=True)
     # Why it ended before its steps (B5): shown on the run instead of a plain "Finished".
@@ -603,6 +605,10 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     with db.tx() as c:
         finish_done(c, run_id, steps_done, _esr(best) if _esr(best) is not None else run["best_esr"], present, report)
     return dict(ok=True)
+
+
+WRONG_SIZE_MSG = ("The GPU was still on an older version and trained the wrong model size. "
+                  "Your credits were returned. Please try again in a few minutes.")
 
 
 def _wrong_size(ordered: str, report: dict | None) -> bool:

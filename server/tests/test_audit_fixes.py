@@ -216,6 +216,27 @@ def test_lost_done_post_is_recovered_and_charged(client, services, user, dburi, 
     assert bal(dburi, uid) == 34000 - ((1500 if with_report else 2000) + 2000)
 
 
+def test_lost_done_post_of_the_wrong_size_is_refunded_at_once(client, services, user, dburi):
+    """An old worker trained an A2 run as Standard and its done post was lost: the watchdog
+    refunds it straight away with the wrong-size message instead of delivering it."""
+    import json
+    from server import runs as R
+    from .test_m3_runs import bal
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=100))
+    files = [dict(name="first.nam", size=1), dict(name="report.json", size=1)]
+    ups = worker(client, "uploads", run_id, token, files=files).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    client.put(ups["report.json"], content=json.dumps(dict(student="standard", best_mean_val_esr=0.02)))
+    services.gpu.states["job-1"] = ("COMPLETED", "")
+    sql(dburi, "update runs set last_progress_at = now() - interval '3 minutes' where id = %s", (run_id,))
+    R.watchdog_once(services.db, services.gpu, services.storage)
+    row = run_row(dburi, run_id)
+    assert row["status"] == "failed" and "wrong model size" in row["error"]
+    assert bal(dburi, uid) == 34000
+
+
 def test_finished_runs_keep_a_thinned_replay(client, services, user, dburi):
     run_id, token, _ = started(client, services, user, steps=2000)
     for seq in range(50):
