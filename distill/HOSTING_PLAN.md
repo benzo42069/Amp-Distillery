@@ -151,14 +151,16 @@ is a later addition; at launch the user just resubmits for free.
   steps train in about 36 minutes, plus about 22 s of render per teacher (~3 minutes for 8). The
   hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
   (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
-  65 minutes. If a slower GPU type is ticked (the A4000 wasn't measured), lower the 28 to its
-  speed first. An A2 (plugins) run's limit counts its steps double (above), so with the
-  65-minute endpoint timeout the API refuses A2 runs of 30,000 steps with 6 or more teachers as
-  "longer than our GPUs allow". Decision (2026-11-08): keep the 65-minute
-  timeout; the RunPod GPU is expected to be fast enough. That limit uses the 2x guess, so once the
-  GPU benchmark sets `STEP_COST["a2"]` to the measured ratio the refusals go away if the GPU ratio is
-  like the CPU's (at 1.6x the longest offered run, 30,000 steps with 8 teachers, needs 56 minutes). Deploy the worker image before the API that offers `a2`: an
-  older worker rejects the size and would time the run as Standard.
+75 minutes (and `RUNPOD_TIMEOUT_S=4500` on the API to match). If a slower GPU type is ticked (the
+A4000 wasn't measured), lower the 28 to its speed first. An A2 (plugins) run's limit counts its
+steps double (above), and the API refuses a run whose limit plus 6.5 minutes of slack (start-up
+grace and file transfer) passes the endpoint timeout. Decision (2026-11-08): allow every A2 run
+the dashboard offers, up to 30,000 steps with 8 teachers. That run needs about 67 minutes under the
+2x guess, so the timeout is 75 minutes, not 65. (At 65 minutes, A2 runs of 30,000 steps with 6 or
+more teachers were refused.) Once the GPU benchmark sets `STEP_COST["a2"]` to the measured ratio
+the margin grows (at 1.6x that run needs about 56 minutes). Only A2 runs over the dashboard's
+30,000 steps (API only) can still be refused. Deploy the worker image before the API that offers
+`a2`: an older worker rejects the size and would time the run as Standard.
 
 ## 6. GPU worker
 

@@ -22,7 +22,9 @@ the setup steps.
 - [ ] **RunPod Serverless endpoint** running the worker image (`Dockerfile`):
       - max workers set (e.g. 10) and `MAX_IN_FLIGHT` set to match;
       - several GPU types ticked, so a sold-out type doesn't stop the queue;
-      - execution timeout above the longest run's hard limit (`time_limit` in `distill/worker.py`);
+      - execution timeout 75 minutes (above the longest run's hard limit, `time_limit` in
+        `distill/worker.py`, so A2 runs of 30,000 steps with 8 teachers fit), and
+        `RUNPOD_TIMEOUT_S=4500` on the API to match;
       - account balance to match, and a **spend alert**.
 - [ ] **Lemon Squeezy:** store approved, one product per pack, the webhook pointed at
       `/webhooks/lemonsqueezy` with `order_created` and `order_refunded`, `CREDIT_PACKS` filled in.

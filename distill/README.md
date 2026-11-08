@@ -164,7 +164,7 @@ Per teacher, besides `path`, `label` and `weight`:
 
 | Size | What you get | Plays in |
 |---|---|---|
-| **A2 (plugins)**, `a2` (the default) | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | A current NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
+| **A2 (plugins)**, `a2` (the default) | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | A recent version of the free NAM plugin (you install it; older players reject A2 files). Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
 | A1 `standard` (recommended A1), `lite`, `feather` | One model. | Any NAM player, including older plugins. |
 | A1 `nano` | The smallest single model. | Pedals and other hardware players, and any plugin. |
 | `a2-lite`, `a2-full` (command line only) | One A2 size on its own, a plain WaveNet file. | Players that support A2's layers. |
