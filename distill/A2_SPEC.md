@@ -49,7 +49,7 @@ Both: one layer array, 23 layers. Only `channels` / `bottleneck` differ.
 | `dilations` (23) | `[1,3,7,17,41,101,239, 1,3,7,17,41,101,239, 1,13, 1,3,7,17,41,101,239]` | same | `C:a2_fast.h#L42-L43`; `C:a2_fast.cpp#L889-L897`; `config_model_packed.json` |
 | activation | `LeakyReLU`, `negative_slope` 0.01, every layer | same | `C:a2_fast.h#L35`; `C:a2_fast.cpp#L899-L909` |
 | gating | none: `gating_mode` all `"none"`, `secondary_activation` all `null`; no `gated` key in the export (the training config's `"gated": false` is accepted if present) | same | `C:a2_fast.cpp#L911-L917`, `#L923-L925`, `#L927-L933`; exported JSON (§7) |
-| `layer1x1` | active, groups 1, with bias | same | `C:a2_fast.cpp#L940-L947` |
+| `layer1x1` | active, groups 1, with bias | same | `C:a2_fast.cpp#L940-L947` (active, groups); bias read by the fast-path loader, `#L202`, `#L259-L260` |
 | `head1x1` | inactive | same | `C:a2_fast.cpp#L935-L938` |
 | layer-array head | `out_channels` 1, `kernel_size` **16**, `bias` true; no `head_dilation` key (checked as default 1) | same | `C:a2_fast.h#L33`; `C:a2_fast.cpp#L949-L960` (`head_dilation` at `#L957`); `config_model_packed.json` |
 | FiLM (all 8 sites) | inactive | same | `C:a2_fast.cpp#L962-L968` |
@@ -80,6 +80,8 @@ A1 exporter, `distill/student.py:163-193`, does none of these):
   A1's `head_size` / `head_bias` keys (`C:a2_fast.cpp#L950-L960`).
 - `layer1x1` must be present and `active: true` (`C:a2_fast.cpp#L941-L945`).
 - `config.head_scale` must be present as a number (`C:a2_fast.cpp#L857-L859`).
+- `kernel_sizes` and `dilations` entries must be JSON integers (`6`, not `6.0`):
+  `is_number_integer` rejects floats (`C:a2_fast.cpp#L885`, `#L895`).
 
 ### `head_scale` on real official files
 
@@ -87,8 +89,11 @@ The simplified trainer normalises the target audio to −18 dBFS RMS
 (`T:nam/train/core.py#L875-L877`, `T:nam/data.py#L1031-L1072`, `normalize_joint_dataset_output` at `#L1069`). The dataset handshake
 then registers `_ScaleOutputHook(1/scale)` (`T:nam/data.py#L602-L619`). At export that
 hook multiplies every submodel's `config.head_scale` and last weight by `1/scale`, and
-shifts `loudness` (`T:nam/data.py#L339-L377`). So a released A2 file has `head_scale` =
-0.01 · (target RMS / −18 dBFS), not 0.01. The random-weight export in §7 has no dataset,
+shifts `loudness` (`T:nam/data.py#L339-L388`). So a released A2 file has `config.head_scale`
+= 0.01 · rms(train target) / 10^(−18/20), with the RMS taken over the training split only
+(`T:nam/data.py#L1046-L1054`), not 0.01. The last weight is the float32 value
+float32(0.01) times the same factor, so it can differ from `config.head_scale` in the last
+float32 bits. The random-weight export in §7 has no dataset,
 so this hook does not run there.
 
 Consequences for Distill:
@@ -121,7 +126,7 @@ gating_mode: ["none" × 23], secondary_activation: [null × 23], slimmable: null
 ```
 
 and the WaveNet `config` is `{"layers": [that], "head": null, "head_scale": 0.01}` (before the
-export hook described below).
+export hook described above).
 
 ### Weight count arithmetic
 
@@ -139,7 +144,7 @@ Same formula as pinned-core `array_weight_count`
 
 Used: per-layer `kernel_sizes`; `LeakyReLU(0.01)`; `layer1x1` (active, groups 1);
 layer-array conv head (`head.kernel_size` 16, bias); `bottleneck` field (= channels);
-`head_scale` 0.01.
+`head_scale` (0.01 in the training config, rescaled on official exports; §2).
 
 Not used (and so not implemented by the Distill A2 student; the importer rejects them):
 gating / blending / `secondary_activation`, FiLM, grouped convs, `head1x1`,
@@ -221,12 +226,34 @@ out = head_scale * head_conv_k16(acc)        # head has bias
   `T:_packed_wavenet.py#L106` and written into the dict at `T:nam/models/base.py#L175-L185`). The core rejects a submodel whose rate differs from the
   container's, unless either rate is unknown (`C:NAM/container.cpp#L35-L46`, the exception at
   `#L39-L40`).
+- User and training metadata, on the **container only**. The GUI
+  (`T:nam/train/gui/__init__.py#L748-L755`) and Colab (`T:nam/train/colab.py#L127-L131`)
+  pass `user_metadata` and `other_metadata={"training": …}`, and `export_container` merges
+  both into the container's `metadata` (`T:_packed_wavenet.py#L171-L174`). User fields:
+  `name`, `modeled_by`, `gear_type`, `gear_make`, `gear_model`, `tone_type`,
+  `input_level_dbu`, `output_level_dbu` (`T:nam/models/metadata.py#L44-L66`).
+- What players read from metadata: the core reads `loudness`, `input_level_dbu` and
+  `output_level_dbu` when present (`C:NAM/get_dsp.cpp#L267-L277`, applied at
+  `#L234-L239`). The plugin uses `input_level_dbu` for input calibration
+  (`P:NeuralAmpModeler/NeuralAmpModeler.cpp#L692-L697`) and `output_level_dbu` for its
+  Calibrated output mode (`#L716-L722`). It disables the Normalized output mode when
+  `loudness` is missing and the Calibrated mode when `output_level_dbu` is missing
+  (`#L952-L955`).
 
 **Decision:** Distill A2 files use `"version": "0.7.0"` (the version that declares A2
 fields), `sample_rate` 48000 on container and submodels, `metadata.date`, Distill's own
 metadata, and `weights_hash` on the container only, computed with the trainer's documented recipe (verified
-against a trainer export in tests). A1 files keep `"0.5.4"` unchanged. `loudness`/`gain`
-stay unset, as for Distill's A1 files today (see Open questions).
+against a trainer export in tests). A1 files keep `"0.5.4"` unchanged.
+
+**Decision (metadata):** A2 container metadata carries the same Distill fields as A1
+files today (`name`, `modeled_by`, `gear_type`, `tone_type`, `training`;
+`distill/train.py:638-641`), on the container only, as the trainer does. Submodels carry
+only `date`. Distill **never** copies `loudness`, `gain`, `input_level_dbu` or
+`output_level_dbu` from a teacher. The student's output is normalised (§2 Decision), so
+a teacher's output level or loudness would describe a different gain, and a teacher's
+input level would describe a different input path. With those fields absent, the plugin
+simply greys out Normalized/Calibrated output and input calibration for the file, as it
+does for Distill's A1 files today.
 
 ## 6. Packaging: container, not channel slicing
 
@@ -324,8 +351,10 @@ loader (`T:nam/train/core.py#L1436-L1437`). M1 commits this recipe as
 2. **Loudness / gain metadata.** Official exports compute `metadata.loudness` and `gain`
    per submodel and copy the largest's to the container (§5). Distill A1 files do not
    compute them today. The core reads `loudness` only if present
-   (`C:NAM/get_dsp.cpp#L267-L276`, `#L234-L235`). Should Distill compute them for A2
-   (and A1) with the trainer's recipe? Left unset for now, to keep parity with A1 output.
+   (`C:NAM/get_dsp.cpp#L267-L276`, `#L234-L235`). Should Distill compute `loudness` for its
+   own (normalised) output with the trainer's recipe, which would enable the plugin's
+   Normalized mode? Left unset for now, to keep parity with A1 output; never copied from a
+   teacher (§5).
 3. **Training loss.** The trainer's A2 training loss is MSE (default `mse_weight` 1.0,
    `T:nam/train/lightning_module.py#L94`, used at `#L382-L391`) plus MRSTFT × 5e-4
    (`config_model_packed.json` `"loss"`); `"val_loss": "esr"` only picks the
@@ -338,11 +367,12 @@ loader (`T:nam/train/core.py#L1436-L1437`). M1 commits this recipe as
    student; this affects quality, not file compatibility.
 4. **Standalone A2 sizes.** The task's `a2-full` / `a2-lite` choices export single A2
    WaveNets. These load in any A2-capable player and take the A2 fast path, but the
-   trainer itself only ever writes them inside a container (`PackedWaveNet.export` calls
-   `export_container`, `T:_packed_wavenet.py#L118-L132`; the full trainer and the GUI
-   export through it, `T:nam/train/full.py#L308-L313`, `T:nam/train/gui/__init__.py#L748`). M3's container is the
+   trainer itself only ever writes them inside a container (the GUI and Colab call `PackedWaveNet.export`, which calls `export_container`,
+   `T:_packed_wavenet.py#L118-L132`, `T:nam/train/gui/__init__.py#L748`,
+   `T:nam/train/colab.py#L127`; `full.py` calls `export_container` directly with the
+   per-size checkpoints, `T:nam/train/full.py#L308-L313`). M3's container is the
    "official A2" product.
-5. **Output level (`head_scale`).** Official A2 files undo the trainer's −18 dBFS
-   normalisation through `head_scale` (§2). Distill keeps its normalised level for every
-   student (Decision in §2). Should Distill A2 files instead restore the teachers' level,
-   as the trainer does? That is a product choice about loudness, not compatibility.
+5. **Output level (`head_scale`) — decided.** Official A2 files undo the trainer's −18 dBFS
+   normalisation through `head_scale` (§2). The project owner left the choice to the
+   implementer: Distill keeps its normalised level for every student (Decision in §2), so
+   A1 and A2 files from one run, and the run's A/B previews, all play at the same level.
