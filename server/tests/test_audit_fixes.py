@@ -100,14 +100,14 @@ def test_a2_runs_are_measured_against_the_gpu_timeout_at_their_own_speed(client,
     assert r.status_code == 200, r.text
 
 
-def test_the_documented_75_minute_timeout_fits_every_offered_run():
-    """DEPLOY.md sets the endpoint timeout to 75 minutes (RUNPOD_TIMEOUT_S=4500): the longest run
-    the page offers, a2 at 30,000 steps with 8 teachers, must pass the API's check (it didn't at 65)."""
+def test_the_documented_65_minute_timeout_fits_every_offered_run():
+    """RUNPOD_TIMEOUT_S=3900 (65 minutes): the longest run the page offers, a2 at 30,000 steps with
+    8 teachers, must pass the API's check at the GPU-measured A2 step cost."""
     from distill.worker import GRACE, time_limit
     from server.runs import TRANSFER_SLACK_S
     need = lambda student: time_limit(30000, 8, student) + GRACE + TRANSFER_SLACK_S
     assert max(need(s) for s in ("a2", "standard", "lite", "feather", "nano")) == need("a2")
-    assert 65 * 60 < need("a2") <= 4500
+    assert need("a2") <= 65 * 60
 
 
 # B3 / B4: DIs with a lying header or broken float samples are refused at upload.

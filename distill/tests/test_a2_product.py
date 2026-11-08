@@ -66,7 +66,8 @@ def test_single_a2_sizes_are_offered(student):
 
 
 def test_single_a2_sizes_train_faster_than_a2():
-    assert W.time_limit(30000, 8, "a2-lite") < W.time_limit(30000, 8, "a2-full") < W.time_limit(30000, 8, "a2")
+    # On the GPU the single sizes train at about Standard speed; "a2" (both sizes) is slower.
+    assert W.time_limit(30000, 8, "a2-lite") <= W.time_limit(30000, 8, "a2-full") < W.time_limit(30000, 8, "a2")
 
 
 def test_unknown_size_is_refused():

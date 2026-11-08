@@ -755,8 +755,9 @@ def test_a2_run_gets_a_longer_time_limit_and_the_same_price(client, services, ma
         assert before - bal(dburi, uid) == C.run_cost(12000, 2)
         assert dispatch(services) == ids[student]
         assert worker(client, "start", ids[student], services.gpu.submitted[-1][1]).status_code == 200
-    # 24 minutes of training: past Standard's limit for 12,000 steps (about 18 minutes), inside a2's (29).
-    sql(dburi, "update runs set started_at = now() - interval '24 minutes', last_progress_at = now()")
+    # 21 minutes of training: past Standard's limit for 12,000 steps (about 18.5 minutes, slack
+    # included), inside a2's (about 24).
+    sql(dburi, "update runs set started_at = now() - interval '21 minutes', last_progress_at = now()")
     R.watchdog_once(services.db, services.gpu)
     assert run_row(dburi, ids["standard"])["status"] == "failed"
     assert run_row(dburi, ids["a2"])["status"] == "training"
