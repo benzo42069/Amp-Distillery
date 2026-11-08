@@ -48,10 +48,10 @@ Both: one layer array, 23 layers. Only `channels` / `bottleneck` differ.
 | `kernel_sizes` (23) | `[6×14, 15, 15, 6×7]` | same | `C:a2_fast.h#L38-L39`; `C:a2_fast.cpp#L879-L887`; `config_model_packed.json` |
 | `dilations` (23) | `[1,3,7,17,41,101,239, 1,3,7,17,41,101,239, 1,13, 1,3,7,17,41,101,239]` | same | `C:a2_fast.h#L42-L43`; `C:a2_fast.cpp#L889-L897`; `config_model_packed.json` |
 | activation | `LeakyReLU`, `negative_slope` 0.01, every layer | same | `C:a2_fast.h#L35`; `C:a2_fast.cpp#L899-L909` |
-| gating | none (`gating_mode` all `"none"`, `gated: false`) | same | `C:a2_fast.cpp#L911-L925`; `config_model_packed.json` (`"gated": false`) |
+| gating | none: `gating_mode` all `"none"`, `secondary_activation` all `null`; no `gated` key in the export (the training config's `"gated": false` is accepted if present) | same | `C:a2_fast.cpp#L911-L917`, `#L923-L925`, `#L927-L933`; exported JSON (§7) |
 | `layer1x1` | active, groups 1, with bias | same | `C:a2_fast.cpp#L940-L947` |
 | `head1x1` | inactive | same | `C:a2_fast.cpp#L935-L938` |
-| layer-array head | `out_channels` 1, `kernel_size` **16**, `bias` true, dilation 1 | same | `C:a2_fast.h#L33`; `C:a2_fast.cpp#L949-L960`; `config_model_packed.json` |
+| layer-array head | `out_channels` 1, `kernel_size` **16**, `bias` true; no `head_dilation` key (checked as default 1) | same | `C:a2_fast.h#L33`; `C:a2_fast.cpp#L949-L960` (`head_dilation` at `#L957`); `config_model_packed.json` |
 | FiLM (all 8 sites) | inactive | same | `C:a2_fast.cpp#L962-L968` |
 | `groups_input`, `groups_input_mixin` | 1, 1 | same | `C:a2_fast.cpp#L970-L974` |
 | `slimmable` | `null` | same | `C:a2_fast.cpp#L976-L979` ("Not slimmable") |
@@ -68,7 +68,13 @@ with `NAM_ENABLE_A2_FAST` on macOS and Windows
 (`P:NeuralAmpModeler/config/NeuralAmpModeler-mac.xcconfig#L27`,
 `P:NeuralAmpModeler/config/NeuralAmpModeler-win.props#L6`). **Distill must emit configs
 that pass `is_a2_shape`**, or plugins fall back to the slower generic path (still
-correct, but not what an official A2 file gets).
+correct, but not what an official A2 file gets). Two traps when writing the JSON:
+
+- `bottleneck` must be written explicitly: a missing key reads as 0 and fails `ch != bn`
+  (`C:a2_fast.cpp#L873-L875`).
+- `activation` must be a list of 23 objects, each with `type: "LeakyReLU"` and
+  `negative_slope: 0.01`; the plain string `"LeakyReLU"` used in the training config is
+  rejected (`C:a2_fast.cpp#L900-L908`).
 
 ### Exact JSON emitted by the trainer for one submodel layer array
 
@@ -144,7 +150,7 @@ For an A2 layer array (no FiLM, no head1x1, no gating, groups 1):
 5. (post-stack head, if any — `wavenet.rs:201-207`; not in A2)
 6. `head_scale` (one float, the last weight) — `wavenet.rs:209`
 
-The core asserts the whole stream is consumed (`wavenet.rs:216-220`).
+pinned-core asserts the whole stream is consumed (`wavenet.rs:216-220`).
 
 This is the same order as Distill's A1 export (`distill/student.py`, `Student.export`),
 except that A1 has a 1×1 head and the A2 head has 16 taps.
@@ -173,23 +179,25 @@ out = head_scale * head_conv_k16(acc)        # head has bias
   submodel's `_get_export_dict` `T:nam/models/exportable.py#L200-L207`).
 - Core: `LATEST_FULLY_SUPPORTED_NAM_FILE_VERSION = "0.7.0"`,
   `EARLIEST_SUPPORTED_NAM_FILE_VERSION = "0.5.0"` (`C:NAM/get_dsp.h#L66-L67`); a file with a
-  higher minor than 0.7 is rejected (`C:NAM/get_dsp.cpp#L24-L40`).
+  higher major or minor than 0.7 is rejected, and 0.7.x above 0.7.0 loads with a
+  "partially-supported" warning (`C:NAM/get_dsp.cpp#L24-L40`, `#L116-L130`).
 - Container top level: `version`, `metadata`, `architecture: "SlimmableContainer"`,
   `config: {"submodels": [{"max_value", "model"}…]}`, `weights: []`, `sample_rate`
   (`T:_packed_wavenet.py#L156-L172`).
-- `metadata.date` on container and submodels (`T:exportable.py#L208-L223`). The trainer
+- `metadata.date` on container and submodels (`T:exportable.py#L208-L223`), plus
+  `loudness` and `gain` on every submodel (`T:nam/models/base.py#L374-L378`). The trainer
   also copies `loudness` and `gain` from the largest submodel to the container
-  (`T:_packed_wavenet.py#L236-L247`) and stamps `metadata.weights_hash`
+  (`T:_packed_wavenet.py#L236-L247`) and stamps `metadata.weights_hash` on the container only (submodels carry none; §7)
   (`T:nam/models/content_hash.py#L1-L40`, recipe `nam-content-v1`, computed after post-hooks,
   `T:exportable.py#L185-L195`). Neither the core nor the plugin reads `weights_hash`
   (no occurrence in `C:NAM/` or `P:NeuralAmpModeler/`).
-- Submodels carry `sample_rate` when the trainer knows it
-  (`T:_packed_wavenet.py#L106`); the core rejects a submodel whose rate differs from the
+- Submodels carry `sample_rate` when the trainer knows it (the attribute is copied at
+  `T:_packed_wavenet.py#L106` and written into the dict at `T:nam/models/base.py#L175-L180`); the core rejects a submodel whose rate differs from the
   container's (`C:NAM/container.cpp#L35-L46`).
 
 **Decision:** Distill A2 files use `"version": "0.7.0"` (the version that declares A2
 fields), `sample_rate` 48000 on container and submodels, `metadata.date`, Distill's own
-metadata, and `weights_hash` computed with the trainer's documented recipe (verified
+metadata, and `weights_hash` on the container only, computed with the trainer's documented recipe (verified
 against a trainer export in tests). A1 files keep `"0.5.4"` unchanged. `loudness`/`gain`
 stay unset, as for Distill's A1 files today (see Open questions).
 
@@ -223,8 +231,24 @@ on `config_model_packed.json`, then `export_container`) gives: version `0.7.0`,
 submodels `max_value` `[0.5, 1.0]`, weight counts `[1871, 12146]`, the layer JSON in §2.
 Through this repo's renderer, `nam-qualification check` passes on both widths
 (load, block-size partitions, reset, container-vs-child), receptive field 6,347, and dial
-values 0.0 → index 0, 0.5 → index 1. The script that makes it is
-`distill/tests/fixtures/make_upstream_a2_oracle.py` (added in M1).
+values 0.0 → index 0, 0.5 → index 1. Running the trainer's own torch submodels on the
+check's probe input matches the renderer's `width-0`/`width-1` output to 1.2e-7 / 1.9e-8,
+so the §4 order agrees with the trainer end to end.
+
+Recipe (trainer at the pinned commit, CPU torch):
+
+```python
+import torch
+from nam.models.wavenet import PackedWaveNet
+from nam.train.core import _get_packed_model_config
+torch.manual_seed(0)
+m = PackedWaveNet.init_from_config(_get_packed_model_config()["net"]["config"])
+m.export_container(outdir, basename="a2_official_random")
+```
+
+The export has no `sample_rate`, because the trainer is only told the rate by its data
+loader (`T:nam/train/core.py#L1436-L1437`). M1 commits this recipe as
+`distill/tests/fixtures/make_upstream_a2_oracle.py`.
 
 ## 8. What NAM players expect
 
@@ -242,9 +266,13 @@ values 0.0 → index 0, 0.5 → index 1. The script that makes it is
   A2-shaped WaveNet through `A2FastModel` (§2). A container is otherwise loaded as generic
   WaveNets.
 - **Version.** ≤ 0.7.x loads; 0.8+ does not (§5).
-- **A1-only players** (e.g. pedals, older plugins, NAM Core < 0.5.x with no A2 support)
-  cannot load A2 fields or `SlimmableContainer`; that is why Distill keeps A1 sizes
-  (Standard … Nano) as a separate choice.
+- **Older players.** `SlimmableContainer` arrived in core commit `32d43dd` (#242), first
+  released in v0.5.0; the A2 fast path (`a7037e5`, #251) first shipped in v0.5.1. Core
+  v0.4.0 has `LATEST_FULLY_SUPPORTED_NAM_FILE_VERSION = "0.6.0"` (`C:NAM/get_dsp.h` at
+  tag `v0.4.0`), so it rejects a 0.7.0 file. Players built on core < v0.5.0 therefore
+  cannot load Distill's A2 files; that is why Distill keeps the A1 sizes (Standard …
+  Nano) as a separate choice. *Unverified:* which hardware players (pedals) are A1-only;
+  this spec has no source for any specific device.
 
 ## 9. Distill mapping (plan for M1–M4)
 
@@ -264,11 +292,16 @@ values 0.0 → index 0, 0.5 → index 1. The script that makes it is
    UX is upstream's call, not ours.
 2. **Loudness / gain metadata.** Official exports compute `metadata.loudness` and `gain`
    per submodel and copy the largest's to the container (§5). Distill A1 files do not
-   compute them today. Players treat them as optional. Should Distill compute them for A2
+   compute them today. The core reads `loudness` only if present
+   (`C:NAM/get_dsp.cpp#L267-L276`, `#L234-L235`). Should Distill compute them for A2
    (and A1) with the trainer's recipe? Left unset for now, to keep parity with A1 output.
-3. **Training loss.** The trainer's A2 loss is ESR with an MRSTFT term (weight 5e-4,
-   `config_model_packed.json` `"loss"`), learning rate 0.004 with `ExponentialLR` γ 0.994
-   per epoch. Distill keeps its own loss (ESR + pre-emphasised ESR) and schedule for every
+3. **Training loss.** The trainer's A2 training loss is MSE (default `mse_weight` 1.0,
+   `T:nam/train/lightning_module.py#L94`, used at `#L382-L391`) plus MRSTFT × 5e-4
+   (`config_model_packed.json` `"loss"`); `"val_loss": "esr"` only picks the
+   validation/checkpoint metric. Learning rate 0.004 and `ExponentialLR` γ 0.994 are in
+   `config_model_packed.json`; the config sets no scheduler `interval`
+   (`T:lightning_module.py#L286-L293` passes it only if given), so Lightning's default,
+   once per epoch, applies. Distill keeps its own loss (ESR + pre-emphasised ESR) and schedule for every
    student; this affects quality, not file compatibility.
 4. **Standalone A2 sizes.** The task's `a2-full` / `a2-lite` choices export single A2
    WaveNets. These load in any A2-capable player and take the A2 fast path, but the
