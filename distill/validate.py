@@ -92,8 +92,10 @@ def build_recipe(body: dict, teacher_path: Callable[[dict], str],
         if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
             raise ValueError("Every tone band needs at least one model above zero.")
     steps = int(_number(body.get("steps", 12000), "steps"))
-    recipe = dict(name=name, mode="morph" if morph else "mix",
-                  student=body.get("student") if body.get("student") in STUDENTS else "standard",
+    student = body.get("student") or "standard"
+    if student not in STUDENTS:  # never swap in a different size behind the user's back
+        raise ValueError(f"Unknown model size {student!r}; choose one of: {', '.join(STUDENTS)}.")
+    recipe = dict(name=name, mode="morph" if morph else "mix", student=student,
                   steps=min(max(steps, MIN_STEPS), MAX_STEPS),
                   teachers=clean)
     for key in ("input", "validation_input"):

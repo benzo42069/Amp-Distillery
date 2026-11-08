@@ -15,6 +15,9 @@ import json
 import sys
 from pathlib import Path
 
+# Every student size train.py accepts (train.STUDENTS; named here so --help needs no torch).
+STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full")
+
 
 def cmd_list(a):
     from . import teachers as T
@@ -81,7 +84,7 @@ def main(argv=None):
     s.add_argument("--teacher", action="append", help="a teacher .nam (repeat); default: synthetic")
     s.add_argument("--teachers", type=int, default=2, help="how many synthetic teachers (default 2)")
     s.add_argument("--steps", type=int, action="append", help="run length (repeat); default 2000 and 12000")
-    s.add_argument("--student", default="standard", choices=["standard", "lite", "feather", "nano"])
+    s.add_argument("--student", default="standard", choices=list(STUDENTS))
     s.add_argument("--device", default="auto")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--parallel", type=int, nargs="+", metavar="N",

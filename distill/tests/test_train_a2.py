@@ -42,8 +42,9 @@ def setup(tmp_path_factory):
 
 
 def recipe(root: Path, teachers, name: str, mode: str, student: str, **extra) -> Path:
+    extra.setdefault("cache_dir", str(root / f"cache-{name}"))
     r = dict(name=name, mode=mode, student=student, steps=STEPS, batch=4, segment=4096, eval_every=20,
-             device="cpu", seed=0, input=str(root / "di.wav"), cache_dir=str(root / f"cache-{name}"),
+             device="cpu", seed=0, input=str(root / "di.wav"),
              teachers=[dict(path=str(p), weight=w, label=p.stem) for p, w in zip(teachers, (0.7, 0.3))], **extra)
     p = root / f"{name}.json"
     p.write_text(json.dumps(r))
@@ -99,27 +100,60 @@ train(Path(sys.argv[1]), Path(sys.argv[2]))
 """
 
 
-def test_a1_run_unchanged_against_main(setup, tmp_path):
-    """The same A1 recipe trained by origin/main's code and by this branch's code gives the
-    same exported weights and config, and the same validation scores."""
+# Fields that hold wall-clock times or dates (they differ between any two runs), and the
+# recipe's cache folder (each side renders its teachers into its own).
+_CLOCK = {"seconds", "elapsed", "eta", "date", "created", "time", "cache_dir"}
+
+
+def _strip_clock(v):
+    if isinstance(v, dict):
+        return {k: _strip_clock(x) for k, x in v.items() if k not in _CLOCK}
+    if isinstance(v, list):
+        return [_strip_clock(x) for x in v]
+    return v
+
+
+def _run_outputs(run: Path) -> dict:
+    """Everything an A1 run leaves for the user and the monitor, minus clock readings."""
+    out = {}
+    for p in sorted(run.iterdir()):
+        if p.suffix == ".nam" or p.name in ("report.json", "snapshot-target.json"):
+            out[p.name] = _strip_clock(json.loads(p.read_text()))
+        elif p.name == "snapshots.jsonl":
+            out[p.name] = [_strip_clock(json.loads(line)) for line in p.read_text().splitlines()]
+    return out
+
+
+@pytest.mark.parametrize("mode", ["mix", "morph"])
+def test_a1_run_unchanged_against_main(setup, tmp_path, mode):
+    """The same A1 recipe trained by origin/main's code and by this branch's code leaves the
+    same .nam files (config and weights), report, and monitor snapshots."""
     root, teachers = setup
     main = tmp_path / "main"
-    try:
-        subprocess.run(["git", "worktree", "add", "--detach", str(main), "origin/main"], cwd=T.REPO,
-                       check=True, capture_output=True)
-    except (OSError, subprocess.CalledProcessError):
-        pytest.skip("git or origin/main not available")
+    # Not a skip: without origin/main this regression would silently stop being checked.
+    added = subprocess.run(["git", "worktree", "add", "--detach", str(main), "origin/main"], cwd=T.REPO,
+                           capture_output=True, text=True)
+    assert added.returncode == 0, f"needs origin/main (run `git fetch origin main`): {added.stderr}"
     try:
         results = {}
         for label, code in (("main", main), ("branch", T.REPO)):
-            r = recipe(root, teachers, f"a1-{label}", "mix", "nano")
+            name = f"a1-{mode}"
+            r = recipe(root, teachers, name, mode, "nano", cache_dir=str(tmp_path / f"cache-{label}"))
             env = dict(os.environ, PYTHONPATH=str(code), DISTILL_RUNNER=str(T.ensure_runner()))
             subprocess.run([sys.executable, "-c", _RUN, str(r), str(tmp_path / label)], cwd=code, env=env,
                            check=True, capture_output=True)
-            run = tmp_path / label / f"a1-{label}"
-            nam = json.loads((run / f"a1-{label}.nam").read_text())
-            rep = json.loads((run / "report.json").read_text())
-            results[label] = (nam["version"], nam["config"], nam["weights"], [e["val_esr"] for e in rep["log"]])
+            results[label] = _run_outputs(tmp_path / label / name)
+        assert any(k.endswith(".nam") for k in results["main"])
+        assert mode == "morph" or "snapshots.jsonl" in results["main"]
         assert results["branch"] == results["main"]
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(main)], cwd=T.REPO, capture_output=True)
+
+
+def test_cli_and_dashboard_know_every_student():
+    from distill import __main__ as cli
+    from distill import validate as V
+    assert cli.STUDENTS == TR.STUDENTS
+    with pytest.raises(ValueError, match="Unknown model size"):
+        V.build_recipe(dict(name="x", student="a2-huge", teachers=[dict(path="a.nam", weight=1, label="a")]),
+                       lambda entry: str(entry["path"]))
