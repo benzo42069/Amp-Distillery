@@ -69,7 +69,8 @@ with `NAM_ENABLE_A2_FAST` on macOS and Windows
 `P:NeuralAmpModeler/config/NeuralAmpModeler-win.props#L6`). **Distill must emit configs
 that pass `is_a2_shape`**, or plugins fall back to the slower generic path (still
 correct, but not what an official A2 file gets). Traps when writing the JSON (Distill's
-A1 exporter, `distill/student.py:163-193`, does none of these):
+A1 exporter, `distill/student.py:163-193`, writes only `config.head_scale` and integer
+`dilations` of these; the rest are new for A2):
 
 - `bottleneck` must be written explicitly: a missing key reads as 0 and fails `ch != bn`
   (`C:a2_fast.cpp#L873-L875`).
@@ -91,7 +92,7 @@ then registers `_ScaleOutputHook(1/scale)` (`T:nam/data.py#L602-L619`). At expor
 hook multiplies every submodel's `config.head_scale` and last weight by `1/scale`, and
 shifts `loudness` (`T:nam/data.py#L339-L388`). So a released A2 file has `config.head_scale`
 = 0.01 · rms(train target) / 10^(−18/20), with the RMS taken over the training split only
-(`T:nam/data.py#L1046-L1054`), not 0.01. The last weight is the float32 value
+(`T:nam/data.py#L1047-L1066`), not 0.01. The last weight is the float32 value
 float32(0.01) times the same factor, so it can differ from `config.head_scale` in the last
 float32 bits. The random-weight export in §7 has no dataset,
 so this hook does not run there.
@@ -101,7 +102,8 @@ Consequences for Distill:
 - The importer must accept any `head_scale` value.
 - **Decision:** Distill writes `head_scale` 0.01 (config and last weight) and does not
   undo its normalisation. Distill's own targets are already level-matched to
-  `target_rms_db` (−18 dBFS by default, `distill/train.py:38`, applied at `:154` and `:201`), and A1
+  `target_rms_db` (−18 dBFS by default) whenever `normalize_loudness` is on, the default
+  (`distill/train.py:38`, applied at `:154` and `:201`), and A1
   students are exported at that level today with a fixed `HEAD_SCALE`
   (`distill/student.py:36`). A2 follows the same convention, so A1 and A2 files from one
   run play at the same level. See Open question 5.
@@ -137,7 +139,8 @@ Per layer (`C` channels = bottleneck, kernel `k`): conv `k·C·C + C`, mixin `C`
 - Lite (C=3): 3 + (156·9 + 23·3) + 23·3 + 23·12 + (48 + 1) + 1 = **1,871**
 - Full (C=8): 8 + (156·64 + 23·8) + 23·8 + 23·72 + (128 + 1) + 1 = **12,146**
 
-Same formula as pinned-core `array_weight_count`
+Same formula as pinned-core `array_weight_count`, plus the `head_scale` weight read at
+`wavenet.rs:209`,
 (`qualification/pinned-core/src/wavenet.rs:600-685`).
 
 ## 3. Features the A2 presets use
@@ -231,7 +234,7 @@ out = head_scale * head_conv_k16(acc)        # head has bias
   pass `user_metadata` and `other_metadata={"training": …}`, and `export_container` merges
   both into the container's `metadata` (`T:_packed_wavenet.py#L171-L174`). User fields:
   `name`, `modeled_by`, `gear_type`, `gear_make`, `gear_model`, `tone_type`,
-  `input_level_dbu`, `output_level_dbu` (`T:nam/models/metadata.py#L44-L66`).
+  `input_level_dbu`, `output_level_dbu` (`T:nam/models/metadata.py#L44-L67`).
 - What players read from metadata: the core reads `loudness`, `input_level_dbu` and
   `output_level_dbu` when present (`C:NAM/get_dsp.cpp#L267-L277`, applied at
   `#L234-L239`). The plugin uses `input_level_dbu` for input calibration
@@ -240,8 +243,7 @@ out = head_scale * head_conv_k16(acc)        # head has bias
   `loudness` is missing and the Calibrated mode when `output_level_dbu` is missing
   (`#L952-L955`).
 
-**Decision:** Distill A2 files use `"version": "0.7.0"` (the version that declares A2
-fields), `sample_rate` 48000 on container and submodels, `metadata.date`, Distill's own
+**Decision:** Distill A2 files use `"version": "0.7.0"` (the version the trainer writes, `T:nam/models/_constants.py#L4`), `sample_rate` 48000 on container and submodels, `metadata.date`, Distill's own
 metadata, and `weights_hash` on the container only, computed with the trainer's documented recipe (verified
 against a trainer export in tests). A1 files keep `"0.5.4"` unchanged.
 
@@ -249,11 +251,15 @@ against a trainer export in tests). A1 files keep `"0.5.4"` unchanged.
 files today (`name`, `modeled_by`, `gear_type`, `tone_type`, `training`;
 `distill/train.py:638-641`), on the container only, as the trainer does. Submodels carry
 only `date`. Distill **never** copies `loudness`, `gain`, `input_level_dbu` or
-`output_level_dbu` from a teacher. The student's output is normalised (§2 Decision), so
-a teacher's output level or loudness would describe a different gain, and a teacher's
-input level would describe a different input path. With those fields absent, the plugin
-simply greys out Normalized/Calibrated output and input calibration for the file, as it
-does for Distill's A1 files today.
+`output_level_dbu` from a teacher. A student is in general not any one teacher: it can
+be a mix of several, each teacher is rendered with its own drive and calibration gain
+(`distill/train.py:124`, `distill/teachers.py:114-122`), and with `normalize_loudness`
+on (the default) the output is level-matched to `target_rms_db` (§2 Decision). So a
+teacher's levels describe a different signal path. With those fields absent, the plugin
+greys out input calibration (`P:NeuralAmpModeler/NeuralAmpModeler.cpp#L949-L951`) and
+the Normalized/Calibrated output modes (`#L952-L955`) for the file, as it does for
+Distill's A1 files today. See Open question 2 for the one case where a correct value is
+known.
 
 ## 6. Packaging: container, not channel slicing
 
@@ -310,7 +316,7 @@ loader (`T:nam/train/core.py#L1436-L1437`). M1 commits this recipe as
 
 - **Width selection.** The core picks the first submodel whose `max_value` is greater than
   the dial value, else the last (`C:NAM/container.cpp#L84-L96`; header
-  `C:NAM/container.h#L26-L29`). It requires ascending `max_value` and a last value ≥ 1.0
+  `C:NAM/container.h#L26-L29`). It requires strictly ascending `max_value` (equal values are rejected, `#L29`) and a last value ≥ 1.0
   (`C:container.cpp#L26-L33`). pinned-core matches this exactly
   (`qualification/pinned-core/src/model_runtime.rs:63-72`).
 - **Plugin dial.** The NAM plugin has a `Slim` parameter, range 0–1, default 0.0
@@ -354,7 +360,9 @@ loader (`T:nam/train/core.py#L1436-L1437`). M1 commits this recipe as
    (`C:NAM/get_dsp.cpp#L267-L276`, `#L234-L235`). Should Distill compute `loudness` for its
    own (normalised) output with the trainer's recipe, which would enable the plugin's
    Normalized mode? Left unset for now, to keep parity with A1 output; never copied from a
-   teacher (§5).
+   teacher (§5). Similarly, when a recipe sets `calibrate_input_dbu`, the student's correct
+   `input_level_dbu` is known (it equals `calibrate_input_dbu`) and could be written for A1
+   and A2 alike.
 3. **Training loss.** The trainer's A2 training loss is MSE (default `mse_weight` 1.0,
    `T:nam/train/lightning_module.py#L94`, used at `#L382-L391`) plus MRSTFT × 5e-4
    (`config_model_packed.json` `"loss"`); `"val_loss": "esr"` only picks the
