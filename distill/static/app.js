@@ -24,6 +24,19 @@ const MAX_MODELS = 8; // same cap as the server and train.py
 const HOSTED = !!window.DISTILL_HOSTED;
 // Hosted file links last an hour; a finished run left open gets new ones before then.
 const LINK_REFRESH_MS = 45 * 60 * 1000;
+// What each model size is for (the size menu's hint and the run details). The ids are
+// distill/validate.py STUDENTS; "a2" is NAM's official A2 layout, both A2 sizes in one file.
+const STUDENT_NAMES = { a2: "A2 (plugins)", standard: "A1 Standard", lite: "A1 Lite", feather: "A1 Feather", nano: "A1 Nano",
+  "a2-lite": "A2-Lite", "a2-full": "A2-Full" };
+const STUDENT_HINTS = {
+  a2: "A2 (plugins): one .nam with A2-Lite and A2-Full inside, like NAM's official A2 releases. The NAM plugin's Slim knob picks the size (below halfway, including its default, Lite; from halfway Full). Needs a current NAM plugin. Takes longer to train: it trains both sizes.",
+  standard: "A1: a single model that plays in any NAM player, including older plugins.",
+  lite: "A1: a single, smaller model that plays in any NAM player.",
+  feather: "A1: a single, small model for lighter hardware.",
+  nano: "A1: the smallest single model, for pedals and other hardware players.",
+};
+const studentName = (s) => STUDENT_NAMES[s || "standard"] || s;
+const showStudentHint = () => { $("#studentHint").textContent = STUDENT_HINTS[$("#student").value] || ""; };
 const runCost = (steps, models) => Math.min(Math.max(steps, 100), 60000) + 1000 * models;
 
 async function api(path, body) {
@@ -294,6 +307,7 @@ function trainAgain(d) {
     const e = document.getElementById(id);
     if (e && v != null && [...(e.options || [{ value: String(v) }])].some((o) => o.value === String(v))) e.value = String(v);
   }
+  showStudentHint();
   $("#runName").value = freeName(`${d.summary.name} 2`);
   S.nameTouched = true;
   renderLibrary();
@@ -419,7 +433,7 @@ function renderDetail(d, keepBlender) {
 
   const head = el("div", { class: "rd-head" },
     el("div", {}, el("h3", {}, s.name),
-      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${recipe.student || "standard"} · ${labels.join(", ")}`)));
+      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${studentName(recipe.student)} · ${labels.join(", ")}`)));
   const btns = el("div", { class: "acts" });
   btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
   if (s.live && p.phase === "training" && !s.stop_requested) {
@@ -953,6 +967,8 @@ async function boot() {
     $("#steps").addEventListener("change", validate);
     addEventListener("distill:me", validate);
   }
+  $("#student").addEventListener("change", showStudentHint);
+  showStudentHint();
   $("#search").placeholder = "Search…"; // the count is in the header
   renderLibrary();
   await refreshRuns();

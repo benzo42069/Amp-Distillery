@@ -1,0 +1,84 @@
+"""M4: the A2 size reaches the product (dashboard menu, CLI, validate.py, worker.py).
+
+Fast checks, no training: every surface offers the same sizes, "a2" is accepted end to end, and
+the worker gives an "a2" run (two sizes trained at once) a longer time limit. (The price is
+unchanged: server/tests/test_m3_runs.py checks it with the watchdog.)
+"""
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+from distill import __main__ as cli
+from distill import train as TR
+from distill import validate as V
+from distill import worker as W
+from distill.teachers import REPO
+
+STATIC = REPO / "distill" / "static"
+
+
+def menu_options() -> list[str]:
+    html = (STATIC / "index.html").read_text()
+    select = re.search(r'<select id="student".*?</select>', html, re.S).group(0)
+    return re.findall(r'<option value="([^"]+)"', select)
+
+
+def test_dashboard_menu_offers_exactly_the_validated_sizes():
+    assert sorted(menu_options()) == sorted(V.STUDENTS)
+    assert set(V.STUDENTS) <= set(TR.STUDENTS) and set(TR.STUDENTS) == set(cli.STUDENTS)
+    html = (STATIC / "index.html").read_text()
+    assert '<option value="a2">A2 (plugins)</option>' in html and "pedals, e.g. Nano" in html
+    js = (STATIC / "app.js").read_text()
+    for s in V.STUDENTS:  # every menu entry has a hint and a display name
+        assert re.search(rf'\b{s}: "', js), s
+
+
+def test_standard_stays_the_default():
+    html = (STATIC / "index.html").read_text()
+    assert re.search(r'<option value="standard" selected>', html)
+    r = V.build_recipe(dict(name="x", teachers=[dict(path="a.nam", weight=1, label="a")]), lambda e: e["path"])
+    assert r["student"] == "standard"
+
+
+def test_validate_accepts_a2():
+    r = V.build_recipe(dict(name="x", student="a2", teachers=[dict(path="a.nam", weight=1, label="a")]),
+                       lambda e: e["path"])
+    assert r["student"] == "a2"
+
+
+@pytest.mark.parametrize("student", ["a2-lite", "a2-full"])
+def test_single_a2_sizes_are_cli_only(student):
+    """The dashboard and hosted API offer the release layout ("a2"), not the single A2 sizes."""
+    with pytest.raises(ValueError, match="Unknown model size"):
+        V.build_recipe(dict(name="x", student=student, teachers=[dict(path="a.nam", weight=1, label="a")]),
+                       lambda e: e["path"])
+
+
+def test_worker_time_limit_by_size():
+    base = W.time_limit(12000, 2)
+    assert W.time_limit(12000, 2, "standard") == base
+    for s in ("lite", "feather", "nano", "a2-lite"):
+        assert W.time_limit(12000, 2, s) == base
+    # Only the training part scales; rendering the teachers and the fixed overhead do not.
+    train_part = 1.5 * 12000 / W.STEPS_PER_SECOND
+    assert W.time_limit(12000, 2, "a2") == pytest.approx(base + train_part * (W.STEP_COST["a2"] - 1))
+    assert W.time_limit(12000, 2, "a2-full") > base
+
+
+def test_cli_train_student_overrides_the_recipe(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(TR, "train", lambda recipe, out, steps, student: seen.update(student=student))
+    cli.main(["train", str(tmp_path / "r.json"), "--student", "a2"])
+    assert seen == dict(student="a2")
+    with pytest.raises(SystemExit):
+        cli.main(["train", str(tmp_path / "r.json"), "--student", "a2-huge"])
+
+
+def test_train_rejects_an_unknown_override(tmp_path):
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(dict(name="x", mode="mix", teachers=[dict(path="a.nam", weight=1)])))
+    with pytest.raises(ValueError, match="unknown student"):
+        TR.train(p, tmp_path / "runs", student="a2-huge")

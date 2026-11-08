@@ -719,3 +719,26 @@ def test_hosted_runs_only_take_the_offered_lengths(client, services, user):
     r = client.post("/api/train", headers=h, json=blend("quick", [a, b], steps=2000))
     assert r.status_code == 400 and "12,000 steps or 30,000 steps" in r.json()["detail"]
     assert client.post("/api/train", headers=h, json=blend("normal", [a, b], steps=12000)).status_code == 200
+
+
+def test_a2_run_gets_a_longer_time_limit_and_the_same_price(client, services, make_user, dburi):
+    """An "a2" run trains two model sizes: the watchdog allows it more time than a Standard run
+    of the same length, and it costs the same credits."""
+    services.settings.max_in_flight = 10  # both runs on GPUs at once
+    ids = {}
+    for student in ("standard", "a2"):
+        uid, h = make_user(f"{student}@example.com")
+        client.get("/api/me", headers=h)
+        before = bal(dburi, uid)
+        r = client.post("/api/train", headers=h, json=blend(student, two_models(client, h), steps=12000,
+                                                            student=student))
+        assert r.status_code == 200, r.text
+        ids[student] = r.json()["id"]
+        assert before - bal(dburi, uid) == C.run_cost(12000, 2)
+        assert dispatch(services) == ids[student]
+        assert worker(client, "start", ids[student], services.gpu.submitted[-1][1]).status_code == 200
+    # 24 minutes of training: past Standard's limit for 12,000 steps (about 18 minutes), inside a2's (29).
+    sql(dburi, "update runs set started_at = now() - interval '24 minutes', last_progress_at = now()")
+    R.watchdog_once(services.db, services.gpu)
+    assert run_row(dburi, ids["standard"])["status"] == "failed"
+    assert run_row(dburi, ids["a2"])["status"] == "training"

@@ -114,7 +114,7 @@ def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0, step_choices: t
             t["file"] = t.pop("path")
         cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
         if gpu_timeout_s:
-            need = time_limit(recipe["steps"], len(recipe["teachers"])) + GRACE + TRANSFER_SLACK_S
+            need = time_limit(recipe["steps"], len(recipe["teachers"]), recipe["student"]) + GRACE + TRANSFER_SLACK_S
             if need > gpu_timeout_s:
                 raise ValueError("This run is longer than our GPUs allow at the moment. "
                                  "Use fewer steps or models.")
@@ -277,7 +277,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             did.append(f"requeued {r['id']} (no RunPod job)")
     rows = db.all(
         "select id, user_id, status, runpod_job_id, steps, steps_done, best_esr, teacher_count, started_at, "
-        "last_progress_at, progress, issued_outputs, "
+        "last_progress_at, progress, issued_outputs, coalesce(recipe->>'student', 'standard') as student, "
         "extract(epoch from now() - started_at) as age, "
         "extract(epoch from now() - coalesce(last_progress_at, started_at)) as quiet from runs "
         "where status = any(%s)", (list(ACTIVE),))
@@ -306,7 +306,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             reason = "The run didn't start on a GPU in time."
         elif r["status"] != "starting" and r["quiet"] > NO_PROGRESS_S:
             reason = "We lost contact with the GPU running this."
-        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"]) + LIMIT_SLACK_S:
+        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"], r["student"]) + LIMIT_SLACK_S:
             reason = "The run went over its time limit."
         if reason is None:
             continue

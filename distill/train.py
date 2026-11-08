@@ -372,10 +372,15 @@ def write_listening(run_dir: Path, clips: list[dict], model, device, labels: lis
     return out
 
 
-def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None) -> Path:
+def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: int | None = None,
+          student: str | None = None) -> Path:
     r = load_recipe(recipe_path)
     if steps:
         r["steps"] = steps
+    if student:
+        if student not in STUDENTS:
+            raise ValueError(f"unknown student {student!r}; choose from {', '.join(STUDENTS)}")
+        r["student"] = student
     name = r.get("name") or Path(recipe_path).stem
     run_dir = Path(out_root or (T.REPO / "runs")) / name
     run_dir.mkdir(parents=True, exist_ok=True)

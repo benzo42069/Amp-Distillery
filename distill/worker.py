@@ -50,6 +50,9 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PROGRESS_EVERY = 1.0  # seconds between progress posts (live frames ride along)
 MAX_SNAPSHOTS = 80  # the API keeps a rolling window of this many
 STEPS_PER_SECOND = 28  # RTX 4000 Ada, standard student (benchmark of 2026-11-06)
+# Time per step relative to Standard. Measured on CPU (batch 16 x 8192, 2026-11-08): "a2" trains
+# both A2 sizes, 1.6x Standard there. Not yet benchmarked on the GPU, so "a2" gets 2x to be safe.
+STEP_COST = {"a2": 2.0, "a2-full": 1.3, "a2-lite": 1.0}
 GRACE = 90  # seconds after a stop at the time limit before the run is killed
 OUTPUTS = ("*.nam", "report.json", "student.pt", "preview-*.wav")
 CACHE_LIMIT = 10 * 1024 ** 3  # render cache on local disk, oldest files dropped past this
@@ -63,9 +66,9 @@ class JobError(Exception):
     """A problem with the job itself; the message is safe to show the user."""
 
 
-def time_limit(steps: int, teachers: int) -> float:
+def time_limit(steps: int, teachers: int, student: str = "standard") -> float:
     """Hard limit in seconds: 1.5x the expected time (hosting plan, section 4)."""
-    return 1.5 * (steps / STEPS_PER_SECOND + 25 * teachers + 60)
+    return 1.5 * (steps * STEP_COST.get(student, 1.0) / STEPS_PER_SECOND + 25 * teachers + 60)
 
 
 class Api:
@@ -321,7 +324,7 @@ def run_job(job: dict) -> dict:
         rp.write_text(json.dumps(recipe, indent=2))
         runs = work / "runs"
         run_dir = runs / recipe["name"]
-        limit = time_limit(recipe["steps"], len(recipe["teachers"]))
+        limit = time_limit(recipe["steps"], len(recipe["teachers"]), recipe.get("student", "standard"))
 
         env = dict(os.environ, DISTILL_WORKER="1")
         env.setdefault("DISTILL_RENDER_TIMEOUT", str(int(limit / 2)))

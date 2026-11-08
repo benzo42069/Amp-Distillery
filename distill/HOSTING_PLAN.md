@@ -85,6 +85,12 @@ service key. Tested with the anon key, a signed-in user and a second account bef
 - **Price list:** 1 credit per training step; 1,000 credits per teacher; Standard, Lite and
   Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
   Kept as is after the benchmark, so GPU stays about 5% of the price (section 11).
+- **A2 (plugins) runs** (`student: "a2"`, A2-Lite and A2-Full trained together, 2026-11-08) cost the
+  same credits as any other run. They take longer: 1.6x a Standard run per step on a CPU, not yet
+  measured on the GPU, so the worker and the watchdog allow 2x (`STEP_COST` in
+  `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by it). That puts GPU
+  at roughly 8–10% of an A2 run's price instead of 5%. Re-check with the M0 benchmark on the GPU
+  (`python -m distill bench --student a2`) and set `STEP_COST["a2"]` to the measured ratio.
 - **The locking rule:** every change to a user's balance starts with
   `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
   one user's balance changes, so two tabs can't both pass the balance check.
@@ -146,7 +152,10 @@ is a later addition; at launch the user just resubmits for free.
   hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
   (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
   65 minutes. If a slower GPU type is ticked (the A4000 wasn't measured), lower the 28 to its
-  speed first.
+  speed first. An A2 (plugins) run's limit counts its steps double (above), so with the
+  65-minute endpoint timeout the API refuses the longest A2 runs (for example 30,000 steps with 8
+  teachers) as "longer than our GPUs allow". Raising the endpoint timeout to 120 minutes (and
+  `RUNPOD_TIMEOUT_S` with it) would admit every A2 run; not changed yet.
 
 ## 6. GPU worker
 

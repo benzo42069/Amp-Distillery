@@ -47,11 +47,16 @@
         <div class="field-row">
           <div class="field">
             <label for="student">Model size</label>
-            <span class="select"><select id="student">
-              <option value="standard">Standard (recommended)</option>
-              <option value="lite">Lite</option>
-              <option value="feather">Feather</option>
-              <option value="nano">Nano</option>
+            <span class="select"><select id="student" aria-describedby="studentHint">
+              <optgroup label="A2: Lite + Full in one file">
+                <option value="a2">A2 (plugins)</option>
+              </optgroup>
+              <optgroup label="A1, one size (any player; pedals, e.g. Nano)">
+                <option value="standard" selected>Standard (recommended)</option>
+                <option value="lite">Lite</option>
+                <option value="feather">Feather</option>
+                <option value="nano">Nano (pedals)</option>
+              </optgroup>
             </select></span>
           </div>
           <div class="field">
@@ -67,6 +72,7 @@
             <input id="runName" type="text" maxlength="64" placeholder="my-blend" aria-describedby="trainMsg">
           </div>
         </div>
+        <p class="explain" id="studentHint"></p>
         <div class="field di-field">
           <label for="valInput">Score it with your own playing (optional)</label>
           <input id="valInput" type="text" placeholder="~/Desktop/my-guitar-di.wav">

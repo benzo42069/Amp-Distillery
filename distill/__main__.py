@@ -17,6 +17,9 @@ from pathlib import Path
 
 # Every student size train.py accepts (train.STUDENTS; named here so --help needs no torch).
 STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full", "a2")
+STUDENT_HELP = ("model size (default: the recipe's, else standard). a2 = A2 (plugins): A2-Lite + A2-Full in "
+                "one file, like NAM's official A2 releases. standard/lite/feather/nano = one A1 model for any "
+                "player (pedals, e.g. nano). a2-lite / a2-full = a single A2 size")
 
 
 def cmd_list(a):
@@ -41,7 +44,7 @@ def cmd_list(a):
 
 def cmd_train(a):
     from .train import train
-    train(a.recipe, a.out, a.steps)
+    train(a.recipe, a.out, a.steps, a.student)
 
 
 def cmd_export(a):
@@ -69,6 +72,7 @@ def main(argv=None):
     s = sub.add_parser("train")
     s.add_argument("recipe")
     s.add_argument("--steps", type=int)
+    s.add_argument("--student", choices=STUDENTS, help=STUDENT_HELP)
     s.add_argument("--out")
     s.set_defaults(fn=cmd_train)
     s = sub.add_parser("dashboard")
@@ -84,7 +88,7 @@ def main(argv=None):
     s.add_argument("--teacher", action="append", help="a teacher .nam (repeat); default: synthetic")
     s.add_argument("--teachers", type=int, default=2, help="how many synthetic teachers (default 2)")
     s.add_argument("--steps", type=int, action="append", help="run length (repeat); default 2000 and 12000")
-    s.add_argument("--student", default="standard", choices=list(STUDENTS))
+    s.add_argument("--student", default="standard", choices=list(STUDENTS), help=STUDENT_HELP)
     s.add_argument("--device", default="auto")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--parallel", type=int, nargs="+", metavar="N",
