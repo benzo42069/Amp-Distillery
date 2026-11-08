@@ -141,7 +141,7 @@ cancel the RunPod job to stop a run.
 - *Anything else:* `error` is a generic message, and `internal_error` plus `log_tail` are for us.
 
 **Endpoint settings:** 16 GB GPU (RTX A4000 / 4000 Ada), execution timeout at least 65 minutes (the
-longest run the page offers, A2 at 30,000 steps with 8 teachers, needs about 53; `RUNPOD_TIMEOUT_S`
+longest run the page offers, A2 at 30,000 steps with 8 teachers, needs about 56; `RUNPOD_TIMEOUT_S`
 on the API is 3900, at or below the endpoint's), one job per
 worker, and `DISTILL_API_URL` set in the endpoint's environment.
 

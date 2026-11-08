@@ -89,7 +89,7 @@ def test_runs_longer_than_the_gpu_timeout_are_refused(client, services, user):
 
 def test_a2_runs_are_measured_against_the_gpu_timeout_at_their_own_speed(client, services, user):
     """An "a2" run trains two sizes, so it needs more GPU time than the same Standard run: with
-    a 25-minute timeout, 12,000 steps fit as Standard (about 20 minutes) but not as a2 (about 31)."""
+    a 25-minute timeout, 12,000 steps fit as Standard (about 20 minutes) but not as a2 (about 26)."""
     from .test_m3_runs import blend, two_models
     uid, h = user
     a, b = two_models(client, h)
@@ -106,7 +106,7 @@ def test_the_documented_65_minute_timeout_fits_every_offered_run():
     from distill.worker import GRACE, time_limit
     from server.runs import TRANSFER_SLACK_S
     need = lambda student: time_limit(30000, 8, student) + GRACE + TRANSFER_SLACK_S
-    assert max(need(s) for s in ("a2", "standard", "lite", "feather", "nano")) == need("a2")
+    assert max(need(s) for s in ("a2", "a2-full", "a2-lite", "standard", "lite", "feather", "nano")) == need("a2")
     assert need("a2") <= 65 * 60
 
 

@@ -89,10 +89,13 @@ service key. Tested with the anon key, a signed-in user and a second account bef
   same credits as any other run. GPU benchmark (2026-11-08, RTX A6000, 3,000 steps, the 4000 Ada
   and A4000 were sold out): Standard 20.9 steps/s, `a2` 16.6 (1.26x the time), `a2-full` 20.5
   (1.02x), `a2-lite` 20.7 (1.01x); an 8-teacher `a2` run ran at 16.2 with no memory trouble. (On a
-  CPU `a2` is 1.6x.) The worker and the watchdog allow `a2` 1.5x and the single sizes 1.2x
+  CPU `a2` is 1.6x.) The A6000 (48 GB) isn't in the live pool and the pool's A4000/A4500 aren't
+  measured; a slower, compute-bound card could approach the CPU ratio. So the worker and the
+  watchdog allow `a2` 1.6x and the single sizes 1.2x
   (`STEP_COST` in `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by
   it). GPU stays at roughly 6% of an A2 run's price. Note the A6000 ran Standard at 20.9 steps/s,
-  slower than the 4000 Ada's 28; the limit's 1.5x factor covers that (28 ÷ 20.9 = 1.34).
+  slower than the 4000 Ada's 28; the limit's 1.5x factor covers that (28 ÷ 20.9 = 1.34). Benchmark
+  an A4000 or A4500 when one is free.
 - **The locking rule:** every change to a user's balance starts with
   `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
   one user's balance changes, so two tabs can't both pass the balance check.
@@ -155,12 +158,13 @@ is a later addition; at launch the user just resubmits for free.
   (60,000 steps, 8 teachers) gets about 60 minutes. `RUNPOD_TIMEOUT_S` on the API is 3900
   (65 minutes); the live endpoint's own execution timeout is higher (12,000 s on 2026-11-08), so
   the worker's time limit, not RunPod, ends an over-long run. If a much slower GPU type is ticked,
-  lower the 28 to its speed first. An A2 (plugins) run's limit counts its steps 1.5x (above), and
+  lower the 28 to its speed first. An A2 (plugins) run's limit counts its steps 1.6x (above), and
   the API refuses a run whose limit plus 6.5 minutes of slack (start-up grace and file transfer)
   passes `RUNPOD_TIMEOUT_S`. Every run the dashboard offers fits: the longest, `a2` at 30,000
-  steps with 8 teachers, needs about 53 minutes. (Before the GPU benchmark, the 2x guess needed
-  67 minutes and a 75-minute timeout; that change was not needed in the end.) Only A2 runs over
-  the dashboard's 30,000 steps (API only) can still be refused.
+  steps with 8 teachers, needs about 56 minutes. (Before the GPU benchmark, the 2x guess needed
+  67 minutes and a 75-minute timeout; that change was not needed in the end.) Only runs over the
+  dashboard's 30,000 steps (API only) can still be refused: A2 runs, and Standard runs of 60,000
+  steps with 8 teachers (about 67 minutes with slack).
 - **Deploy order for the A2 sizes:** a worker image from before them doesn't refuse `a2`. Its
   `validate.py` swaps an unknown size for Standard, so it would train an A2 run as Standard and
   time it as one. RunPod moves workers to a new build gradually, and the API deploy is a separate
