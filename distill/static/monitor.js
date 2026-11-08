@@ -1024,9 +1024,18 @@ async function pickRun() {
 // Once the run has ended and its last snapshots are in, polling stops: only the replay of the
 // final live frames keeps going, locally.
 let ticks = 0, runLive = false, runEnded = false, finalFetched = false, gone = false, busy = false;
+// A background tab checks only the run's status, every 10 s: enough for "Notify me", and far
+// fewer requests than once a second from every monitor left open (many users at once).
+// Timed by the clock: Chrome slows a long-hidden tab's timers to once a minute.
+const HIDDEN_EVERY_MS = 10000;
+let hiddenPolledAt = 0;
 async function tick() {
   if (busy || gone) return; // a slow response: don't stack requests
   if (finalFetched) { if (live && !livePlaying()) endLive(); return; }
+  const hidden = document.hidden;
+  if (!hidden) hiddenPolledAt = 0;
+  else if (Date.now() - hiddenPolledAt < HIDDEN_EVERY_MS) return;
+  else hiddenPolledAt = Date.now();
   busy = true;
   try {
     if (!runName) {
@@ -1034,13 +1043,14 @@ async function tick() {
       if (!runName) { $("center").textContent = "No runs yet. Start one from the dashboard."; return; }
     }
     const enc = encodeURIComponent(runName);
-    if (ticks++ % 3 === 0 || !haveTarget) {
+    if (ticks++ % 3 === 0 || !haveTarget || hidden) {
       const d = await getJSON(`/api/runs/${enc}`);
       renderHud(d);
       renderLog(d.log || "");
       runLive = !!d.summary.live;
       runEnded = !runLive && ENDED.has(d.summary.phase);
     }
+    if (hidden && haveTarget && !runEnded) return; // the scene catches up when the tab is shown
     const liveQ = runLive && haveTarget ? `&live_after=${liveStep}` : "";
     const sn = await getJSON(`/api/runs/${enc}/snapshots?after=${haveTarget ? lastStep : -1}${liveQ}`);
     if (!haveTarget && sn.target) { buildTarget(sn.target); haveTarget = true; $("center").textContent = ""; }

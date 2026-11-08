@@ -1053,7 +1053,18 @@ async function boot() {
   $("#search").placeholder = "Search…"; // the count is in the header
   renderLibrary();
   await refreshRuns();
+  // A background tab checks only the run list, every 15 s: enough to put a finished run in the
+  // tab title (noteFinished), and far fewer requests from every dashboard left open. Timed by
+  // the clock: Chrome slows a long-hidden tab's timers to once a minute.
+  let hiddenPolledAt = 0;
   setInterval(async () => {
+    if (document.hidden) {
+      if (Date.now() - hiddenPolledAt < 15000) return;
+      hiddenPolledAt = Date.now();
+      await refreshRuns();
+      return;
+    }
+    hiddenPolledAt = 0;
     await refreshRuns();
     if (S.selected && (S.running === S.selected || (S.detail && S.detail.summary.live))) {
       const wasLive = S.detail && S.detail.summary.live;

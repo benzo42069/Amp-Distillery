@@ -142,7 +142,7 @@ cancel the RunPod job to stop a run.
 
 **Endpoint settings:** 16 GB GPU (RTX A4000 / 4000 Ada), execution timeout at least 65 minutes (the
 longest run the page offers, A2 at 30,000 steps with 8 teachers, needs about 56; `RUNPOD_TIMEOUT_S`
-on the API is 3900, at or below the endpoint's), one job per
+on the API is 12000, the same as the endpoint's since 2026-11-08), one job per
 worker, and `DISTILL_API_URL` set in the endpoint's environment.
 
 **Test locally, no RunPod and no API needed:** a fake API stands in for both the API and storage.

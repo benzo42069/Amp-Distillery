@@ -290,6 +290,36 @@ def test_dispatch_one_per_user_and_cap(client, services, user, make_user):
     assert runs["running"] == "one" and [r["status"] for r in runs["runs"]] == ["queued", "starting"]
 
 
+def test_queue_position_skips_runs_that_cannot_start_next(client, services, user, make_user):
+    """Only each account's oldest queued run counts toward other people's place in line."""
+    _, h = user
+    a, _ = two_models(client, h)
+    assert client.post("/api/train", headers=h, json=blend("a1", [a])).status_code == 200
+    services.settings.max_in_flight = 1
+    dispatch(services)  # a1 on the only GPU
+    for name in ("a2", "a3"):  # a2 behind a1; a3 behind a2, so never ahead of anyone else
+        assert client.post("/api/train", headers=h, json=blend(name, [a])).status_code == 200
+    users = []
+    for email in ("b@example.com", "c@example.com"):
+        _, hx = make_user(email)
+        client.get("/api/me", headers=hx)
+        users.append((hx, upload(client, hx, "x.nam", nam_bytes(email)).json()["id"]))
+    (hb, b), (hc, c) = users
+    client.post("/api/train", headers=hb, json=blend("b1", [b]))
+    client.post("/api/train", headers=hc, json=blend("c1", [c]))
+    client.post("/api/train", headers=hc, json=blend("c2", [c]))  # behind c1, still queued
+
+    def where(hx):
+        return {r["name"]: (r["queue_position"], r["waiting_on"]) for r in client.get("/api/runs", headers=hx).json()["runs"]
+                if r["status"] == "queued"}
+
+    assert where(h) == {"a2": (1, "a1"), "a3": (2, "a1")}
+    # a2 takes the slot a1 frees, so it is ahead of b1; a3 can't start before a2 has run, so it isn't.
+    assert where(hb) == {"b1": (2, None)}
+    assert where(hc) == {"c1": (3, None), "c2": (4, None)}
+    services.settings.max_in_flight = 10
+
+
 def test_gpu_refusal_fails_and_releases(client, services, user, dburi):
     uid, h = user
     a, _ = two_models(client, h)
