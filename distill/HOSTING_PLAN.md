@@ -85,7 +85,7 @@ service key. Tested with the anon key, a signed-in user and a second account bef
 - **Price list:** 1 credit per training step; 1,000 credits per teacher; Standard, Lite and
   Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
   Kept as is after the benchmark, so GPU stays about 5% of the price (section 11).
-- **A2 (plugins) runs** (`student: "a2"`, A2-Lite and A2-Full trained together, 2026-11-08) cost the
+- **A2 (plugins) runs** (`student: "a2"`, the default size, A2-Lite and A2-Full trained together, 2026-11-08) cost the
   same credits as any other run. They take longer: 1.6x a Standard run per step on a CPU, not yet
   measured on the GPU, so the worker and the watchdog allow 2x (`STEP_COST` in
   `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by it). That puts GPU
@@ -154,9 +154,10 @@ is a later addition; at launch the user just resubmits for free.
   65 minutes. If a slower GPU type is ticked (the A4000 wasn't measured), lower the 28 to its
   speed first. An A2 (plugins) run's limit counts its steps double (above), so with the
   65-minute endpoint timeout the API refuses A2 runs of 30,000 steps with 6 or more teachers as
-  "longer than our GPUs allow". Raising the endpoint timeout to 120 minutes (and
-  `RUNPOD_TIMEOUT_S` with it) would admit every A2 run at the offered lengths (12,000 and
-  30,000 steps); not changed yet. Deploy the worker image before the API that offers `a2`: an
+  "longer than our GPUs allow". Decision (2026-11-08): keep the 65-minute
+  timeout; the RunPod GPU is expected to be fast enough. That limit uses the 2x guess, so once the
+  GPU benchmark sets `STEP_COST["a2"]` to the measured ratio the refusals go away if the GPU ratio is
+  like the CPU's (at 1.6x the longest offered run, 30,000 steps with 8 teachers, needs 56 minutes). Deploy the worker image before the API that offers `a2`: an
   older worker rejects the size and would time the run as Standard.
 
 ## 6. GPU worker

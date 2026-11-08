@@ -143,7 +143,7 @@ python -m distill dashboard        # same as the double-click launcher
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `mix` | `mix` or `morph` (above). |
-| `student` | `standard` | A1: `standard` (13.8k weights), `lite`, `feather` or `nano`, the NAM trainer's size presets. A2: `a2` (A2-Lite and A2-Full in one file, the official release layout), or one A2 size, `a2-lite` (1,871 weights) or `a2-full` (12,146). See *Model sizes*. |
+| `student` | `a2` | A1: `standard` (13.8k weights), `lite`, `feather` or `nano`, the NAM trainer's size presets. A2: `a2` (A2-Lite and A2-Full in one file, the official release layout), or one A2 size, `a2-lite` (1,871 weights) or `a2-full` (12,146). See *Model sizes*. |
 | `steps` | 12000 | Training steps. ESR in the log should keep falling; raise it if it still is. |
 | `batch`, `segment`, `lr`, `lr_final` | 16, 8192, 0.004, 5e-5 | Optimizer settings. |
 | `normalize_loudness` | true | Level-match teachers before mixing, so weights mean tone proportions, not loudness. |
@@ -164,7 +164,7 @@ Per teacher, besides `path`, `label` and `weight`:
 
 | Size | What you get | Plays in |
 |---|---|---|
-| **A2 (plugins)**, `a2` | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | A current NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
+| **A2 (plugins)**, `a2` (the default) | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | A current NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
 | A1 `standard` (recommended A1), `lite`, `feather` | One model. | Any NAM player, including older plugins. |
 | A1 `nano` | The smallest single model. | Pedals and other hardware players, and any plugin. |
 | `a2-lite`, `a2-full` (command line only) | One A2 size on its own, a plain WaveNet file. | Players that support A2's layers. |
@@ -180,7 +180,8 @@ checked with `nam-qualification check` (every width and every Slim position) bef
 `val ESR` is the error relative to the target (0 is perfect). Rough guide from NAM
 practice: below 0.01 is excellent, 0.01–0.05 is usually hard to tell apart, and above
 0.1 is clearly different. Morph runs share one network between all their teachers, so
-expect higher error than a single model; `standard` is a sensible start for 2–4 teachers.
+expect higher error than a single model. The default, `a2`, is a sensible start for 2–4 teachers;
+for a single A1 file, `standard`.
 
 Every exported `.nam` is automatically re-run through the Rust NAM runtime and
 compared with the trained network. Export fails if they disagree.

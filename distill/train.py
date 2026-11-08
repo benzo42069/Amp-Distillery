@@ -38,7 +38,7 @@ LISTEN_CLIPS = (("guitar-1.wav", "Guitar 1"), ("guitar-2.wav", "Guitar 2"),
 LISTEN_SECONDS = 12   # each clip is cut to this length
 MAX_LISTEN_FILES = 64  # preview WAVs per run; morph runs with many tones get fewer clips
 DEFAULTS = dict(
-    mode="mix", student="standard", steps=12000, batch=16, segment=8192, lr=0.004,
+    mode="mix", student="a2", steps=12000, batch=16, segment=8192, lr=0.004,
     lr_final=0.00005, preemph=0.85, embed_dim=8, validation_fraction=0.1,
     normalize_loudness=True, target_rms_db=-18.0, calibrate_input_dbu=None,
     eval_every=500, seed=0, device="auto", exports=[], align=True, crossovers=None,

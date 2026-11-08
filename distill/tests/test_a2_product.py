@@ -30,17 +30,19 @@ def test_dashboard_menu_offers_exactly_the_validated_sizes():
     assert sorted(menu_options()) == sorted(V.STUDENTS)
     assert set(V.STUDENTS) <= set(TR.STUDENTS) and set(TR.STUDENTS) == set(cli.STUDENTS)
     html = (STATIC / "index.html").read_text()
-    assert '<option value="a2">A2 (plugins)</option>' in html and "pedals, e.g. Nano" in html
+    assert '<option value="a2" selected>A2 (plugins, recommended)</option>' in html and "pedals, e.g. Nano" in html
     js = (STATIC / "app.js").read_text()
     for s in V.STUDENTS:  # every menu entry has a hint and a display name
         assert re.search(rf'\b{s}: "', js), s
 
 
-def test_standard_stays_the_default():
+def test_a2_is_the_default():
     html = (STATIC / "index.html").read_text()
-    assert re.search(r'<option value="standard" selected>', html)
+    select = re.search(r'<select id="student".*?</select>', html, re.S).group(0)
+    assert re.findall(r'<option value="([^"]+)" selected>', select) == ["a2"]
     r = V.build_recipe(dict(name="x", teachers=[dict(path="a.nam", weight=1, label="a")]), lambda e: e["path"])
-    assert r["student"] == "standard"
+    assert r["student"] == "a2"
+    assert TR.DEFAULTS["student"] == "a2"
 
 
 def test_validate_accepts_a2():

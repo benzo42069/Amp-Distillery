@@ -17,7 +17,7 @@ from pathlib import Path
 
 # Every student size train.py accepts (train.STUDENTS; named here so --help needs no torch).
 STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full", "a2")
-STUDENT_HELP = ("model size (default: the recipe's, else standard). a2 = A2 (plugins): A2-Lite + A2-Full in "
+STUDENT_HELP = ("model size (default: the recipe's, else a2). a2 = A2 (plugins): A2-Lite + A2-Full in "
                 "one file, like NAM's official A2 releases. standard/lite/feather/nano = one A1 model for any "
                 "player (pedals, e.g. nano). a2-lite / a2-full = a single A2 size")
 
@@ -35,7 +35,7 @@ def cmd_list(a):
             "mode": "mix",
             "input": "PATH/TO/capture-signal.wav",
             "validation_input": None,
-            "student": "standard",
+            "student": "a2",
             "teachers": [{"path": r["path"], "weight": 1.0, "label": Path(r["path"]).stem} for r in rows],
         }
         Path(a.recipe_out).write_text(json.dumps(recipe, indent=2))
