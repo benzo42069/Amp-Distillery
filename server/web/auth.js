@@ -62,30 +62,47 @@ export function browserId() {
   } catch (e) { return ""; }  // storage blocked: the API just skips this check
 }
 
-// Cloudflare Turnstile: a bot check before every sign-up, sign-in and reset email. Usually
-// invisible; it shows a box only when Cloudflare wants a click. Each token works once, so every
+// Cloudflare Turnstile: a bot check before every sign-up, password sign-in, code request and
+// reset email (the calls Supabase checks; Google's ID-token sign-in and code checking are not
+// checked, so they skip it). Usually invisible. When Cloudflare wants a click, a panel asks for
+// it and the person gets two minutes instead of the usual 20 s. Each token works once, so every
 // call gets a fresh one. It never throws: if the check can't run (script blocked, Cloudflare
-// down, 20 s with no answer) the call goes ahead without a token. Supabase accepts that until
-// its CAPTCHA protection is switched on, and refuses it after (index.js friendly() explains).
+// down, no answer in time) the call goes ahead without a token, Supabase refuses it, and
+// index.js friendly() explains.
 const TURNSTILE = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const CAPTCHA_WAIT_MS = 20000;
+const CAPTCHA_WAIT_MS = 20000;         // load Cloudflare's script and run the invisible check
+const CAPTCHA_CLICK_WAIT_MS = 120000;  // once Cloudflare asks for a click
 export async function captcha() {
   let c;
   try { c = await config(); } catch (e) { return undefined; }
   if (!c.turnstile_site_key || c.dev_login) return undefined;
   const box = document.createElement("div");
   box.className = "captcha";
-  let id = null, timer = null;
-  const token = new Promise((done) => {
+  const note = document.createElement("p");
+  note.className = "captcha-note";
+  note.setAttribute("role", "status");
+  const slot = document.createElement("div");
+  box.append(note, slot);
+  let id = null, timer = null, settled = false;
+  const token = new Promise((ok) => {
+    const done = (t) => { settled = true; ok(t); };
     timer = setTimeout(() => done(undefined), CAPTCHA_WAIT_MS);
     (async () => {
       if (!window.turnstile) await loadScript(TURNSTILE);
+      if (settled) return;  // gave up while the script loaded: don't leave a widget behind
       document.body.appendChild(box);
-      id = window.turnstile.render(box, {
+      id = window.turnstile.render(slot, {
         sitekey: c.turnstile_site_key, appearance: "interaction-only", action: "sign-in",
         callback: (t) => done(t),
         "error-callback": () => done(undefined),
         "timeout-callback": () => done(undefined),
+        "before-interactive-callback": () => {
+          box.classList.add("asking");
+          note.textContent = "One more step: tick the box below to confirm you're human.";  // set now so screen readers announce it
+          clearTimeout(timer);
+          timer = setTimeout(() => done(undefined), CAPTCHA_CLICK_WAIT_MS);
+        },
+        "after-interactive-callback": () => box.classList.remove("asking"),
       });
     })().catch(() => done(undefined));
   });
@@ -116,7 +133,7 @@ export async function googleButton(box, done, failed) {
     callback: async (r) => {
       try {
         const { error } = await (await supa()).auth.signInWithIdToken({
-          provider: "google", token: r.credential, nonce: raw, options: { captchaToken: await captcha() } });
+          provider: "google", token: r.credential, nonce: raw });
         if (error) throw error;
         done();
       } catch (e) { failed(e); }
@@ -184,7 +201,7 @@ export async function emailLink(email) {
 }
 
 export async function emailCode(email, token) {
-  const { error } = await (await supa()).auth.verifyOtp({ email, token, type: "email", options: { captchaToken: await captcha() } });
+  const { error } = await (await supa()).auth.verifyOtp({ email, token, type: "email" });
   if (error) throw error;
 }
 
