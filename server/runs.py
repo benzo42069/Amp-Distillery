@@ -114,10 +114,10 @@ def submit(db, user_id: str, body: dict, gpu_timeout_s: int = 0, step_choices: t
             t["file"] = t.pop("path")
         cost = C.run_cost(recipe["steps"], len(recipe["teachers"]))
         if gpu_timeout_s:
-            need = time_limit(recipe["steps"], len(recipe["teachers"])) + GRACE + TRANSFER_SLACK_S
+            need = time_limit(recipe["steps"], len(recipe["teachers"]), recipe["student"]) + GRACE + TRANSFER_SLACK_S
             if need > gpu_timeout_s:
                 raise ValueError("This run is longer than our GPUs allow at the moment. "
-                                 "Use fewer steps or models.")
+                                 "Use fewer steps or models, or a smaller model size.")
 
         C.lock_profile(c, user_id)
         # Look again under the lock: a file may have been deleted (or the account) while we waited.
@@ -277,7 +277,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             did.append(f"requeued {r['id']} (no RunPod job)")
     rows = db.all(
         "select id, user_id, status, runpod_job_id, steps, steps_done, best_esr, teacher_count, started_at, "
-        "last_progress_at, progress, issued_outputs, "
+        "last_progress_at, progress, issued_outputs, coalesce(recipe->>'student', 'standard') as student, "
         "extract(epoch from now() - started_at) as age, "
         "extract(epoch from now() - coalesce(last_progress_at, started_at)) as quiet from runs "
         "where status = any(%s)", (list(ACTIVE),))
@@ -289,7 +289,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             # The worker finished but its /worker/done never arrived (B7): if the model is in
             # storage, finish the run with what it reported last instead of failing it later.
             if _recover_finished(db, storage, r):
-                did.append(f"finished {r['id']} from storage (done post lost)")
+                did.append(f"settled {r['id']} from storage (done post lost)")
                 continue
         if r["status"] == "starting" and r["age"] > STUCK_STARTING_S and not (job and job[0] in JOB_DEAD) \
                 and _int((r["progress"] or {}).get("gpu_retries")) < GPU_RETRIES:
@@ -306,7 +306,7 @@ def watchdog_once(db, gpu, storage=None) -> list[str]:
             reason = "The run didn't start on a GPU in time."
         elif r["status"] != "starting" and r["quiet"] > NO_PROGRESS_S:
             reason = "We lost contact with the GPU running this."
-        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"]) + LIMIT_SLACK_S:
+        elif r["status"] != "starting" and r["age"] > time_limit(r["steps"], r["teacher_count"], r["student"]) + LIMIT_SLACK_S:
             reason = "The run went over its time limit."
         if reason is None:
             continue
@@ -409,6 +409,11 @@ def _recover_finished(db, storage, r) -> bool:
     if not any(n.endswith(".nam") for n in present):
         return False
     report = _read_report(storage, prefix) if "report.json" in present else None
+    if _wrong_size(r["student"], report):  # never deliver it: fail the run now and return the credits
+        with db.tx() as c:
+            _finish_failed(c, r["id"], ("training", "exporting"), WRONG_SIZE_MSG,
+                           internal=f"ordered {r['student']}, worker trained {report['student']}")
+        return True
     # The worker's done post was lost, so its step count is too. The report's last evaluation is
     # a floor; with no report, a .nam that exists means training ran, so charge the full run
     # (never more than was held) rather than whatever progress post happened to arrive last.
@@ -587,6 +592,12 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
                            "were returned.", internal=f"uploads missing: {names}")
         return dict(ok=True)
     report = _read_report(storage, prefix) if "report.json" in present else None
+    ordered = (run["recipe"] or {}).get("student") or "standard"
+    if _wrong_size(ordered, report):
+        with db.tx() as c:
+            _finish_failed(c, run_id, ("training", "exporting"), WRONG_SIZE_MSG,
+                           internal=f"ordered {ordered}, worker trained {report['student']}")
+        return dict(ok=True)
     # Why it ended before its steps (B5): shown on the run instead of a plain "Finished".
     report = dict(report or {}, timed_out=bool(body.get("timed_out")), stopped=bool(body.get("stopped")))
     steps_done = max(0, min(_int(body.get("steps_done") or run["steps_done"]), run["steps"]))
@@ -594,6 +605,20 @@ def worker_done(db, storage, run_id: str, token: str, body: dict) -> dict:
     with db.tx() as c:
         finish_done(c, run_id, steps_done, _esr(best) if _esr(best) is not None else run["best_esr"], present, report)
     return dict(ok=True)
+
+
+WRONG_SIZE_MSG = ("The GPU was still on an older version and trained the wrong model size. "
+                  "Your credits were returned. Please try again in a few minutes.")
+
+
+def _wrong_size(ordered: str, report: dict | None) -> bool:
+    """True when the worker says it trained a different model size than the run ordered.
+
+    A worker image from before a size existed swaps an unknown size for Standard (its
+    validate.py), so during a deploy an old worker could train an A2 run as Standard. Its
+    report.json names the size it really trained; a report without one isn't judged."""
+    got = (report or {}).get("student")
+    return bool(got) and got != (ordered or "standard")
 
 
 def _clean_listen(listen) -> list[dict]:

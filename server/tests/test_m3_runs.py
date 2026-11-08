@@ -383,6 +383,24 @@ def test_done_without_the_model_fails(client, services, user, dburi):
     assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
 
 
+@pytest.mark.parametrize("trained, status", [("standard", "failed"), ("a2", "done")])
+def test_a_model_of_the_wrong_size_is_not_delivered(client, services, user, dburi, trained, status):
+    """An out-of-date worker trains an A2 run (the default) as Standard: refund it, don't deliver it."""
+    uid, h = user
+    run_id, token, start = started(client, services, user)
+    assert start["request"]["student"] == "a2"
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=10),
+                                                          dict(name="report.json", size=10)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes("out"))
+    client.put(ups["report.json"], content=json.dumps(dict(student=trained, best_mean_val_esr=0.01)))
+    worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam", "report.json"])
+    row = run_row(dburi, run_id)
+    assert row["status"] == status
+    if status == "failed":
+        assert "wrong model size" in row["error"] and "ordered a2, worker trained standard" in row["internal_error"]
+        assert bal(dburi, uid) == 34000
+
+
 def test_done_when_storage_gives_no_size(client, services, user, dburi, monkeypatch):
     # Supabase reported uploaded JSON files with no size (read as 0): a file that exists is present.
     uid, h = user
@@ -719,3 +737,27 @@ def test_hosted_runs_only_take_the_offered_lengths(client, services, user):
     r = client.post("/api/train", headers=h, json=blend("quick", [a, b], steps=2000))
     assert r.status_code == 400 and "12,000 steps or 30,000 steps" in r.json()["detail"]
     assert client.post("/api/train", headers=h, json=blend("normal", [a, b], steps=12000)).status_code == 200
+
+
+def test_a2_run_gets_a_longer_time_limit_and_the_same_price(client, services, make_user, dburi):
+    """An "a2" run trains two model sizes: the watchdog allows it more time than a Standard run
+    of the same length, and it costs the same credits."""
+    services.settings.max_in_flight = 10  # both runs on GPUs at once
+    ids = {}
+    for student in ("standard", "a2"):
+        uid, h = make_user(f"{student}@example.com")
+        client.get("/api/me", headers=h)
+        before = bal(dburi, uid)
+        r = client.post("/api/train", headers=h, json=blend(student, two_models(client, h), steps=12000,
+                                                            student=student))
+        assert r.status_code == 200, r.text
+        ids[student] = r.json()["id"]
+        assert before - bal(dburi, uid) == C.run_cost(12000, 2)
+        assert dispatch(services) == ids[student]
+        assert worker(client, "start", ids[student], services.gpu.submitted[-1][1]).status_code == 200
+    # 21 minutes of training: past Standard's limit for 12,000 steps (about 18.5 minutes, slack
+    # included), inside a2's (about 25).
+    sql(dburi, "update runs set started_at = now() - interval '21 minutes', last_progress_at = now()")
+    R.watchdog_once(services.db, services.gpu)
+    assert run_row(dburi, ids["standard"])["status"] == "failed"
+    assert run_row(dburi, ids["a2"])["status"] == "training"

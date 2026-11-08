@@ -406,11 +406,13 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
 - **Live setup:** RunPod builds the image from this repo's Dockerfile through its GitHub integration, from `main`
   (`docs/operations.md` §1). The GHCR workflow `.github/workflows/worker-image.yml` is disabled in GitHub
   (state `disabled_manually`); it is kept only as a fallback.
-- Endpoint as first planned (`distill/DEPLOY.md:143-144`; the live GPU list is in `docs/operations.md`): 16 GB GPU, execution timeout 65 minutes, one job
+- Endpoint as first planned (`distill/DEPLOY.md:143-144`; the live GPU list is in `docs/operations.md`): 16 GB GPU, execution timeout at least 65 minutes (live: 12,000 s), one job
   per worker, `DISTILL_API_URL` set. On the API side, `MAX_IN_FLIGHT` should equal the endpoint's max workers,
-  and `RUNPOD_TIMEOUT_S` should equal the endpoint timeout (`server/LAUNCH.md:22-26`, `config.py:65`).
+  and `RUNPOD_TIMEOUT_S` must be at or below the endpoint timeout (`server/LAUNCH.md:22-26`, `config.py:65`).
 - Sizing check: the largest default run (30,000 steps, 8 models) has a time limit of about 2,000 s by
-  `worker.time_limit`, well inside 65 minutes.
+  `worker.time_limit` at Standard size. An A2 (plugins) run counts its steps 1.6x (`STEP_COST`, from the GPU
+  benchmark), so the same run needs about 56 minutes with the start-up and transfer slack; the API
+  refuses runs that don't fit under `RUNPOD_TIMEOUT_S`.
 
 ## 9. Gotchas
 

@@ -49,6 +49,30 @@ def ensure_runner() -> Path:
     return RUNNER_BIN
 
 
+def check(path: str | Path, out_dir: str | Path) -> dict:
+    """`nam-qualification check` on one .nam: every width, block-size partitions, reset,
+    container vs standalone submodel, and (containers) every dial position."""
+    r = subprocess.run([str(ensure_runner()), "check", str(path), str(out_dir)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"nam-qualification check crashed on {Path(path).name}: {r.stdout}{r.stderr}")
+    return json.loads(r.stdout)
+
+
+def check_failures(result: dict) -> list:
+    """Everything a `check` result reports as failing (empty when the file passes)."""
+    bad = [] if result["load"] == "passed" else [result]
+    for w in result["widths"]:
+        bad += [(w["width_index"], k) for k, v in w.items() if isinstance(v, dict) and v.get("pass") is False]
+        bad += [(w["width_index"], p["schedule"]) for p in w["partitions"] if not p["comparison"]["pass"]]
+        bad += [(w["width_index"], "dial", d) for d in w["dial_selection"] if d["actual_index"] != d["expected_index"]]
+        if not w["output_finite"]:
+            bad.append((w["width_index"], "output_finite"))
+        for k in ("processing_heap_operations_max", "reset_heap_operations", "cold_reset_heap_operations"):
+            if w[k] != [0, 0]:
+                bad.append((w["width_index"], k, w[k]))
+    return bad
+
+
 def describe(path: str | Path) -> dict:
     """Summarize one .nam file without loading its weights into a model."""
     d = json.loads(Path(path).read_text())

@@ -545,7 +545,8 @@ function placeLabels() {
  * How many neurons have learned follows the run's best error so far (on a log scale), strongest
  * first, so the sphere fills with colour as the model closes in on the target and never loses
  * it. The teachers circle the sphere and keep firing pulses at their neurons (at the red core
- * while they have none yet). The two blocks of layers are two shells. */
+ * while they have none yet). Each layer array is one shell: an A1 student has two (its two blocks
+ * of layers), an A2 student one. */
 
 let view = "wave", atom = null, lastSnapAt = -1e9;
 let runBest = Infinity; // the run's best error so far, from every snapshot and the run's own best, even ones the atom never replays

@@ -87,6 +87,29 @@ def test_runs_longer_than_the_gpu_timeout_are_refused(client, services, user):
     assert client.post("/api/train", headers=h, json=blend("long", [a, b])).status_code == 200
 
 
+def test_a2_runs_are_measured_against_the_gpu_timeout_at_their_own_speed(client, services, user):
+    """An "a2" run trains two sizes, so it needs more GPU time than the same Standard run: with
+    a 25-minute timeout, 12,000 steps fit as Standard (about 20 minutes) but not as a2 (about 26)."""
+    from .test_m3_runs import blend, two_models
+    uid, h = user
+    a, b = two_models(client, h)
+    services.settings.runpod_timeout_s = 1500
+    r = client.post("/api/train", headers=h, json=blend("a2", [a, b], steps=12000, student="a2"))
+    assert r.status_code == 400 and "longer than our GPUs allow" in r.text
+    r = client.post("/api/train", headers=h, json=blend("std", [a, b], steps=12000, student="standard"))
+    assert r.status_code == 200, r.text
+
+
+def test_the_documented_65_minute_timeout_fits_every_offered_run():
+    """RUNPOD_TIMEOUT_S=3900 (65 minutes): the longest run the page offers, a2 at 30,000 steps with
+    8 teachers, must pass the API's check at the GPU-measured A2 step cost."""
+    from distill.worker import GRACE, time_limit
+    from server.runs import TRANSFER_SLACK_S
+    need = lambda student: time_limit(30000, 8, student) + GRACE + TRANSFER_SLACK_S
+    assert max(need(s) for s in ("a2", "a2-full", "a2-lite", "standard", "lite", "feather", "nano")) == need("a2")
+    assert need("a2") <= 65 * 60
+
+
 # B3 / B4: DIs with a lying header or broken float samples are refused at upload.
 def _wav(path, data: bytes, tag=1, channels=1, rate=48000, bits=16, align=None, declared=None):
     import struct
@@ -191,6 +214,27 @@ def test_lost_done_post_is_recovered_and_charged(client, services, user, dburi, 
     row = run_row(dburi, run_id)
     assert row["status"] == "done" and row["steps_done"] == (1500 if with_report else 2000)
     assert bal(dburi, uid) == 34000 - ((1500 if with_report else 2000) + 2000)
+
+
+def test_lost_done_post_of_the_wrong_size_is_refunded_at_once(client, services, user, dburi):
+    """An old worker trained an A2 run as Standard and its done post was lost: the watchdog
+    refunds it straight away with the wrong-size message instead of delivering it."""
+    import json
+    from server import runs as R
+    from .test_m3_runs import bal
+    uid, h = user
+    run_id, token, _ = started(client, services, user, steps=2000)
+    worker(client, "progress", run_id, token, progress=dict(phase="training", step=100))
+    files = [dict(name="first.nam", size=1), dict(name="report.json", size=1)]
+    ups = worker(client, "uploads", run_id, token, files=files).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes())
+    client.put(ups["report.json"], content=json.dumps(dict(student="standard", best_mean_val_esr=0.02)))
+    services.gpu.states["job-1"] = ("COMPLETED", "")
+    sql(dburi, "update runs set last_progress_at = now() - interval '3 minutes' where id = %s", (run_id,))
+    R.watchdog_once(services.db, services.gpu, services.storage)
+    row = run_row(dburi, run_id)
+    assert row["status"] == "failed" and "wrong model size" in row["error"]
+    assert bal(dburi, uid) == 34000
 
 
 def test_finished_runs_keep_a_thinned_replay(client, services, user, dburi):
