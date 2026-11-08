@@ -53,4 +53,8 @@ bench-output/
 *.zip
 !qualification/runner/tests/**/*.nam
 !qualification/pinned-core/tests/**/*.nam
-!distill/tests/fixtures/*.nam
+# The one synthetic (random-weight) A2 fixture; never a real capture.
+!distill/tests/fixtures/upstream_a2_random.nam
+
+.DS_Store
+.claude/worktrees/
