@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import threading
-import time
+import re
 
 FREE_GRANT = 34_000
 CREDITS_PER_TEACHER = 1_000
@@ -20,7 +19,14 @@ MIN_STEPS, MAX_STEPS = 100, 60_000
 
 # Free-grant abuse brakes (each new verified address is otherwise 34,000 credits of GPU time).
 GRANTS_PER_DAY = 40          # across the whole site; past it, new accounts wait for tomorrow
-GRANTS_PER_NETWORK_DAY = 3   # per IPv4 /24 or IPv6 /64, in memory (reset by a restart)
+# Per network (IPv4 /24 or IPv6 /64) and per browser, kept as hashes in grant_marks so a
+# restart doesn't reset them. A mobile carrier can put many people behind one /24, so the
+# network caps are generous; the browser one is the stricter of the two.
+GRANTS_PER_NETWORK_DAY = 3
+GRANTS_PER_NETWORK_30_DAYS = 10
+NETWORK_MARK_DAYS = 30
+BROWSER_MARK_DAYS = 365
+BROWSER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 # Throwaway-inbox providers. Not a complete list; it stops the scripted, low-effort kind.
 DISPOSABLE_DOMAINS = frozenset("""
 mailinator.com guerrillamail.com guerrillamail.net guerrillamail.org guerrillamailblock.com sharklasers.com
@@ -38,10 +44,6 @@ mytrashmail.com mt2015.com thankyou2010.com trash-mail.com wegwerfmail.de wegwer
 byom.de mailexpire.com incognitomail.org anonbox.net armyspy.com cuvox.de dayrep.com einrot.de
 fleckens.hu gustr.com jourrapide.com rhyta.com superrito.com teleworm.us
 """.split())
-_net_grants: dict[str, list[float]] = {}
-_net_lock = threading.Lock()
-
-
 def _network(ip: str | None) -> str | None:
     try:
         a = ipaddress.ip_address((ip or "").split("/")[0])
@@ -50,20 +52,21 @@ def _network(ip: str | None) -> str | None:
     return str(ipaddress.ip_network(f"{a}/{24 if a.version == 4 else 64}", strict=False))
 
 
-def _network_allows(net: str | None, take: bool) -> bool:
-    """Whether this network has a free grant left today; take=True uses one up."""
-    if net is None:
-        return True
-    now = time.time()
-    with _net_lock:
-        recent = [s for s in _net_grants.get(net, []) if now - s < 86400]
-        ok = len(recent) < GRANTS_PER_NETWORK_DAY
-        if ok and take:
-            recent.append(now)
-        _net_grants[net] = recent
-        if len(_net_grants) > 50_000:  # bounded memory
-            _net_grants.pop(next(iter(_net_grants)))
-        return ok
+def _mark(kind: str, value: str | None) -> str | None:
+    return hashlib.sha256(f"grant-mark:{kind}:{value}".encode()).hexdigest() if value else None
+
+
+def browser_mark(browser_id: str | None) -> str | None:
+    """The hash of the random id the site keeps in this browser; None if it's missing or malformed."""
+    return _mark("browser", browser_id) if browser_id and BROWSER_ID_RE.fullmatch(browser_id) else None
+
+
+def _marked(c, kind: str, mark: str, days: int, cap: int) -> bool:
+    """Whether this mark has `cap` or more grants in the last `days` days. Takes a lock on the
+    mark until the transaction ends, so two sign-ins at once can't both slip under a cap."""
+    c.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (mark,))
+    return c.execute("select count(*) as n from grant_marks where kind = %s and mark = %s "
+                     "and created_at > now() - make_interval(days => %s)", (kind, mark, days)).fetchone()["n"] >= cap
 
 
 def run_cost(steps: int, teachers: int) -> int:
@@ -106,9 +109,10 @@ def add_entry(c, user_id: str | None, amount: int, kind: str, key: str, run_id=N
     return row is not None
 
 
-def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None) -> dict:
+def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None, browser_id: str | None = None) -> dict:
     """Create the profile on first sign-in, and pay the free grant once the email is verified,
-    unless an abuse brake says no (throwaway inbox, too many from one network, or today's budget).
+    unless an abuse brake says no (throwaway inbox, this browser already had one, too many from
+    one network, or today's budget).
 
     Returns {profile, balance, granted_now, grant_note}."""
     with db.tx() as c:
@@ -121,6 +125,7 @@ def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None) -
         if not prof["free_grant_given"]:
             user = c.execute("select email, email_confirmed_at, is_anonymous from auth.users where id = %s",
                              (user_id,)).fetchone()
+            bm, nm = browser_mark(browser_id), _mark("network", _network(ip))
             if user is None or user["is_anonymous"] or not user["email"]:
                 note = "Sign in with an email address to get your free credits."
             elif user["email_confirmed_at"] is None:
@@ -132,8 +137,13 @@ def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None) -
             elif c.execute("select count(*) as n from free_grants where created_at > now() - interval '1 day'"
                            ).fetchone()["n"] >= GRANTS_PER_DAY:
                 note = "Today's free credits have all been given out. Check back tomorrow."  # retried later
-            elif not _network_allows(_network(ip), take=False):
-                note = "Free credits are limited per network each day. Check back tomorrow."  # retried later
+            elif bm and _marked(c, "browser", bm, BROWSER_MARK_DAYS, 1):
+                note = "Free credits have already been claimed from this browser."
+                c.execute("update profiles set free_grant_given = true where user_id = %s", (user_id,))
+                prof["free_grant_given"] = True
+            elif nm and (_marked(c, "network", nm, 1, GRANTS_PER_NETWORK_DAY)
+                         or _marked(c, "network", nm, NETWORK_MARK_DAYS, GRANTS_PER_NETWORK_30_DAYS)):
+                note = "Free credits are limited per network. Check back in a few days."  # retried later
             else:
                 fresh = c.execute("insert into free_grants (email_hash) values (%s) on conflict do nothing "
                                   "returning email_hash", (email_hash(user["email"]),)).fetchone()
@@ -143,7 +153,12 @@ def ensure_profile(db, user_id: str, email: str | None, ip: str | None = None) -
                     granted_now = add_entry(c, user_id, FREE_GRANT, "free_grant", f"grant:{user_id}",
                                             note="free credits for a new verified account")
                     if granted_now:
-                        _network_allows(_network(ip), take=True)
+                        for kind, mark in (("network", nm), ("browser", bm)):
+                            if mark:
+                                c.execute("insert into grant_marks (kind, mark) values (%s, %s)", (kind, mark))
+                        c.execute("delete from grant_marks where (kind = 'network' and created_at < now() - "
+                                  "make_interval(days => %s)) or (kind = 'browser' and created_at < now() - "
+                                  "make_interval(days => %s))", (NETWORK_MARK_DAYS, BROWSER_MARK_DAYS))
                 c.execute("update profiles set free_grant_given = true where user_id = %s", (user_id,))
                 prof["free_grant_given"] = True
         return dict(profile=prof, balance=balance(c, user_id), granted_now=granted_now, grant_note=note)

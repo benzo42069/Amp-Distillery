@@ -17,7 +17,7 @@
 <main class="site">
   <article class="panel legal-text">
     <h1>Privacy policy</h1>
-    <p class="explain">Last updated November 7, 2026.</p>
+    <p class="explain">Last updated November 8, 2026.</p>
     <p>This explains what The Amp Distillery (run by Abyssal Audio LLC) stores about you, why, who processes it
       for us, and how long we keep it. Questions: <a href="mailto:support@ampdistillery.com">support@ampdistillery.com</a>.</p>
     <h2>What we store</h2>
@@ -32,8 +32,13 @@
         We never see or store card details.</li>
       <li><b>Technical logs:</b> IP addresses and request logs, used for security and rate limiting, kept for
         up to 30 days.</li>
+      <li><b>Free-credit checks:</b> when an account gets its free credits, we keep a scrambled (hashed) form
+        of the network it signed in from (the first three parts of an IPv4 address, or the first half of an
+        IPv6 one) for 30 days, and of a random ID the site stores in your browser for a year. They're only
+        used to give free credits once per browser and a few times per network.</li>
     </ul>
-    <p>We don't use advertising or tracking cookies. The site stores your sign-in session in your browser.</p>
+    <p>We don't use advertising or tracking cookies. The site stores your sign-in session in your browser, and
+      the random ID above. Neither is shared with anyone or used to follow you across other sites.</p>
     <h2>How long we keep it</h2>
     <ul>
       <li>Uploads: until you delete them, or your account.</li>
@@ -54,7 +59,8 @@
         linked to your account and is wiped when the worker shuts down.</li>
       <li><b>Lemon Squeezy</b>: payments, tax and receipts, as merchant of record.</li>
       <li><b>Amazon Web Services</b>: hosts our server, which sees IP addresses and request logs.</li>
-      <li><b>Cloudflare</b>: DNS, network protection, and visitor statistics (Cloudflare Web Analytics, which uses no cookies).</li>
+      <li><b>Cloudflare</b>: DNS, network protection, visitor statistics (Cloudflare Web Analytics, which uses no
+        cookies), and Turnstile, a bot check when you sign up or sign in.</li>
       <li><b>Resend</b>: sends our sign-in links and codes.</li>
       <li><b>Google and Apple</b>: only if you choose to sign in with them.</li>
     </ul>

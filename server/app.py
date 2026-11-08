@@ -24,7 +24,7 @@ from .config import Settings
 from .db import Db
 from .gpu import from_settings as gpu_from_settings
 from .ops import auth_admin_from_settings
-from .ratelimit import Limiter, client_ip
+from .ratelimit import Limiter, browser_id, client_ip
 from .routes_ops import register as register_ops
 from .routes_pay import register as register_pay
 from .routes_runs import Loops, register as register_runs
@@ -81,7 +81,8 @@ def create_app(services: Services) -> FastAPI:
                     free_grant=C.FREE_GRANT, credits_per_teacher=C.CREDITS_PER_TEACHER,
                     min_steps=C.MIN_STEPS, max_steps=C.MAX_STEPS, dev_login=s.settings.dev_login,
                     providers=sorted(s.settings.auth_providers),
-                    google_client_id=s.settings.google_client_id if "google" in s.settings.auth_providers else "")
+                    google_client_id=s.settings.google_client_id if "google" in s.settings.auth_providers else "",
+                    turnstile_site_key=s.settings.turnstile_site_key)
 
     if s.settings.dev_login:
         import time as _time
@@ -104,7 +105,7 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/api/me")
     def me(request: Request, user: User = Depends(current_user)):
-        r = C.ensure_profile(s.db, user.id, user.email, client_ip(request))
+        r = C.ensure_profile(s.db, user.id, user.email, client_ip(request), browser_id(request))
         p = r["profile"]
         return dict(user_id=user.id, display_name=p["display_name"],  # no email: the pages never show it
                     balance=r["balance"], free_grant_given=p["free_grant_given"],

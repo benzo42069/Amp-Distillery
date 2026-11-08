@@ -55,6 +55,10 @@ class Settings:
     # The Google OAuth web client id (public). Set, the Google button signs in with Google's own
     # script and hands the ID token to Supabase, so Google never shows Supabase's address.
     google_client_id: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_ID"))
+    # Cloudflare Turnstile site key (public). Set, the sign-in page gets a bot check token before
+    # every Supabase sign-up, sign-in and reset; Supabase checks it once its own CAPTCHA protection
+    # is switched on with the matching secret. Set this, deploy and test before switching that on.
+    turnstile_site_key: str = field(default_factory=lambda: _env("TURNSTILE_SITE_KEY"))
     # The training lengths customers may pick (steps). The page offers Normal and Long; the API
     # refuses anything else, so a request sent around the page can't start a 2,000-step test run.
     # Empty: any length from MIN_STEPS to MAX_STEPS (tests, local servers).

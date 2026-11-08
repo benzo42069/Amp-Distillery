@@ -40,7 +40,7 @@ from .assets import PAGE_HEADERS, stamp
 from . import ops as O
 from . import runs as R
 from .auth import User
-from .ratelimit import client_ip
+from .ratelimit import browser_id, client_ip
 from .storage import LocalStorage
 
 STATIC = Path(__file__).resolve().parent.parent / "distill" / "static"
@@ -180,11 +180,12 @@ def register(app, s, current_user) -> None:
             if not UPLOAD_SLOTS.acquire(timeout=UPLOAD_WAIT_S):
                 raise HTTPException(503, "We're busy checking other uploads. Try again in a moment.")
             try:
-                return _store_upload(user, kind, name, ext, p, h.hexdigest(), n, client_ip(request))
+                return _store_upload(user, kind, name, ext, p, h.hexdigest(), n, client_ip(request), browser_id(request))
             finally:
                 UPLOAD_SLOTS.release()
 
-    def _store_upload(user: User, kind: str, name: str, ext: str, p: Path, sha: str, n: int, ip: str) -> dict:
+    def _store_upload(user: User, kind: str, name: str, ext: str, p: Path, sha: str, n: int, ip: str,
+                      browser: str | None = None) -> dict:
         """Check the file at p, record it and store it. Runs holding an UPLOAD_SLOTS slot."""
         info, duration = {}, None
         try:
@@ -200,7 +201,7 @@ def register(app, s, current_user) -> None:
             raise ValueError(str(e).replace(p.name, name)) from None
         except Exception:
             raise ValueError(f"{name} could not be read.") from None
-        C.ensure_profile(db, user.id, user.email, ip)
+        C.ensure_profile(db, user.id, user.email, ip, browser)
         upload_id = str(uuid.uuid4())
         path = f"{user.id}/{upload_id}{ext}"
         stale_path = None
@@ -284,7 +285,7 @@ def register(app, s, current_user) -> None:
     @app.post("/api/train")
     def train(body: dict, request: Request, user: User = Depends(current_user)):
         s.limit("train", user.id)
-        C.ensure_profile(db, user.id, user.email, client_ip(request))
+        C.ensure_profile(db, user.id, user.email, client_ip(request), browser_id(request))
         out = R.submit(db, user.id, body, s.settings.runpod_timeout_s, s.settings.step_choices)
         s.kick()
         return out

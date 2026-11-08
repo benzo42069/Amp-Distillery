@@ -38,6 +38,7 @@ function friendly(e) {
   if (/password.*(short|least)/i.test(m)) return "Pick a longer password: at least 8 characters.";
   if (/weak/i.test(m)) return "That password is too easy to guess. Pick a longer or less common one.";
   if (/audience|nonce|id_token/i.test(m)) return "Google sign-in isn't working right now. Use email, or try again later.";
+  if (/captcha/i.test(m)) return "We couldn't confirm you're not a bot. Reload the page and try again; if it keeps happening, turn off ad or script blockers for this site.";
   if (/token has expired|invalid.*otp|otp.*invalid/i.test(m)) return "That code didn't work. Check it, or ask for a new one.";
   return m;
 }
