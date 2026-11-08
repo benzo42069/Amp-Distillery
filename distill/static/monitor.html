@@ -90,6 +90,11 @@
   #neuronCounts { font-family: var(--mono); font-size: 11px; color: var(--muted); }
   body:not([data-view="atom"]) .av, body[data-view="atom"] .wv { display: none !important; }
   .legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
+  /* Neuron view: what the node under the mouse is */
+  .ntip { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; display: grid; gap: 2px; max-width: 280px;
+    padding: 7px 10px; border-radius: 8px; background: rgba(8, 10, 11, .86); box-shadow: inset 0 0 0 1px rgba(233, 238, 240, .14);
+    font-size: 11.5px; color: var(--muted); }
+  .ntip b { font-weight: 500; color: var(--text, #e9eef0); }
   .who-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
   .seg button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
@@ -144,6 +149,7 @@
     .drawer { top: auto; left: 12px; right: 12px; bottom: 12px; width: auto; height: 55vh; }
     .drawer:not(.open) { transform: translateY(calc(100% + 40px)); }
   }
+  @media (hover: none) { .legend .hint .av { display: none; } } /* hovering needs a mouse */
   @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
 </style>
 </head>
@@ -154,6 +160,7 @@
 
   <svg id="leaders" aria-hidden="true"></svg>
   <div id="tlabels" aria-hidden="true"></div>
+  <div id="ntip" class="ntip" aria-hidden="true" hidden></div>
 
   <div class="hud">
     <div class="chip who">
@@ -183,15 +190,15 @@
   </div>
 
   <div class="chip legend">
-    <span class="av"><i class="dot" style="background:#ff5c5c;box-shadow:0 0 6px #ff5c5c"></i>Not learned yet: waits in the core</span>
-    <span class="av"><i class="dot" style="background:#a4ddf2;box-shadow:0 0 6px #a4ddf2"></i>Learned: moves out in its amp's colour</span>
-    <span class="av"><i style="background:linear-gradient(90deg,rgba(255,181,71,.1),#ffb547,#fff)"></i>Pulses from each amp to its neurons</span>
+    <span class="av"><i class="dot" style="background:#ff5c5c;box-shadow:0 0 6px #ff5c5c"></i>Not learned yet: wired to the red core</span>
+    <span class="av"><i class="dot" style="background:#a4ddf2;box-shadow:0 0 6px #a4ddf2"></i>Learned: rewires to its amp and takes its colour</span>
+    <span class="av"><i style="background:linear-gradient(90deg,rgba(255,181,71,.1),#ffb547,#fff)"></i>Pulses from each amp, on through the layers</span>
     <span class="wv"><i style="background:#fff;box-shadow:0 0 6px #d4eef7"></i>Target (<span id="tLabel">the amps</span>)</span>
     <span class="wv"><i style="background:linear-gradient(90deg,#ff6b6b,#ffb547,#59d9a0)"></i>Your model, newest in front</span>
     <span class="wv"><i style="background:#ff6b6b"></i>Difference</span>
     <span class="wv"><i style="background:#5a6b78"></i>Dry input</span>
     <span class="wv" id="legendTeachers" hidden><i style="background:linear-gradient(90deg,#a4ddf2,#ffb547,#59d9a0,#b79cff)"></i>Teacher streams: brighter as the model picks each one up</span>
-    <span class="hint">Drag to orbit · scroll to zoom · Esc for dashboard</span>
+    <span class="hint">Drag to orbit · scroll to zoom<span class="av"> · hover a node to trace its links</span> · Esc for dashboard</span>
   </div>
 
   <section class="chip shares" id="shares" aria-label="How much of each teacher the model has learned" hidden>
