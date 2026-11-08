@@ -1,0 +1,125 @@
+"""M2: short CPU training runs with synthetic teachers (as distill/bench.py makes them).
+
+- a2-lite trains in mix and in morph mode, and every export passes _verify (torch vs the Rust
+  renderer, inside train/export) and `nam-qualification check`;
+- the exports are genuine A2 files (the exact official config);
+- the monitor gets exact neuron contributions for A2;
+- an A1 run gives exactly the same .nam weights as the same run with origin/main's code.
+
+Needs the Rust renderer (built on first use). Takes about a minute and a half on a laptop CPU.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from distill import teachers as T
+from distill import train as TR
+from distill.audio import write_wav
+from distill.bench import synthetic_teachers
+from distill.student_a2 import A2Student
+from distill.tests.test_student_a2 import check, failures
+
+STEPS = 40
+
+
+@pytest.fixture(scope="module")
+def setup(tmp_path_factory):
+    root = tmp_path_factory.mktemp("train_a2")
+    teachers = synthetic_teachers(root, 2)
+    t = np.arange(48000 * 4) / 48000
+    rng = np.random.default_rng(0)
+    x = 0.3 * np.sin(2 * np.pi * 110 * t * (1 + t)) * (0.5 + 0.5 * np.sin(2 * np.pi * 0.7 * t))
+    write_wav(root / "di.wav", (x + 0.02 * rng.standard_normal(len(t))).astype(np.float32))
+    return root, teachers
+
+
+def recipe(root: Path, teachers, name: str, mode: str, student: str, **extra) -> Path:
+    r = dict(name=name, mode=mode, student=student, steps=STEPS, batch=4, segment=4096, eval_every=20,
+             device="cpu", seed=0, input=str(root / "di.wav"), cache_dir=str(root / f"cache-{name}"),
+             teachers=[dict(path=str(p), weight=w, label=p.stem) for p, w in zip(teachers, (0.7, 0.3))], **extra)
+    p = root / f"{name}.json"
+    p.write_text(json.dumps(r))
+    return p
+
+
+def assert_genuine_a2(path: Path, preset: str, tmp: Path):
+    d = json.loads(path.read_text())
+    assert d["version"] == "0.7.0" and d["architecture"] == "WaveNet"
+    assert d["config"] == A2Student(preset).config()
+    assert failures(check(path, tmp)) == []
+
+
+def test_a2_lite_mix(setup, tmp_path):
+    root, teachers = setup
+    run = TR.train(recipe(root, teachers, "mix-a2", "mix", "a2-lite"), root / "runs")
+    report = json.loads((run / "report.json").read_text())
+    assert report["student"] == "a2-lite" and len(report["log"]) == 2
+    assert_genuine_a2(run / "mix-a2.nam", "a2-lite", tmp_path)
+    # Monitor: every snapshot splits the output into one wave per neuron (23 layers x 3).
+    target = json.loads((run / "snapshot-target.json").read_text())
+    assert target["neurons"]["array"] == [0] * 69
+    snaps = [json.loads(line) for line in (run / "snapshots.jsonl").read_text().splitlines()]
+    assert snaps and all(len(s["neurons"]["h"]) == 69 and len(s["shares"]) == 2 for s in snaps)
+    # The checkpoint reloads as the same A2 student.
+    model, ck = TR.load_student(run)
+    assert isinstance(model, A2Student) and ck["preset"] == "a2-lite"
+
+
+def test_a2_lite_morph(setup, tmp_path):
+    root, teachers = setup
+    run = TR.train(recipe(root, teachers, "morph-a2", "morph", "a2-lite",
+                          exports=[dict(name="half", weights=[1, 1])]), root / "runs")
+    for t in teachers:
+        assert_genuine_a2(run / f"{t.stem}.nam", "a2-lite", tmp_path)
+    assert_genuine_a2(run / "half.nam", "a2-lite", tmp_path)
+    # A blend point exported later, from the saved checkpoint, is checked the same way.
+    out = TR.export(run, [0.25, 0.75], "later.nam")
+    assert_genuine_a2(out, "a2-lite", tmp_path)
+
+
+def test_unknown_student_is_rejected(setup):
+    root, teachers = setup
+    with pytest.raises(ValueError, match="unknown student"):
+        TR.load_recipe(recipe(root, teachers, "bad", "mix", "a2-huge"))
+
+
+_RUN = """
+import sys
+from pathlib import Path
+from distill.train import train
+train(Path(sys.argv[1]), Path(sys.argv[2]))
+"""
+
+
+def test_a1_run_unchanged_against_main(setup, tmp_path):
+    """The same A1 recipe trained by origin/main's code and by this branch's code gives the
+    same exported weights and config, and the same validation scores."""
+    root, teachers = setup
+    main = tmp_path / "main"
+    try:
+        subprocess.run(["git", "worktree", "add", "--detach", str(main), "origin/main"], cwd=T.REPO,
+                       check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("git or origin/main not available")
+    try:
+        results = {}
+        for label, code in (("main", main), ("branch", T.REPO)):
+            r = recipe(root, teachers, f"a1-{label}", "mix", "nano")
+            env = dict(os.environ, PYTHONPATH=str(code), DISTILL_RUNNER=str(T.ensure_runner()))
+            subprocess.run([sys.executable, "-c", _RUN, str(r), str(tmp_path / label)], cwd=code, env=env,
+                           check=True, capture_output=True)
+            run = tmp_path / label / f"a1-{label}"
+            nam = json.loads((run / f"a1-{label}.nam").read_text())
+            rep = json.loads((run / "report.json").read_text())
+            results[label] = (nam["version"], nam["config"], nam["weights"], [e["val_esr"] for e in rep["log"]])
+        assert results["branch"] == results["main"]
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", str(main)], cwd=T.REPO, capture_output=True)

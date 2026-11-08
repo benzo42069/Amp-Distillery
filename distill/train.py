@@ -22,9 +22,12 @@ from . import shaping as S
 from . import teachers as T
 from .shares import MAX_TEACHERS, blend_shares, distinctness, neuron_stats, pick_excerpt
 from .audio import load_di, read_wav, rms_db, write_wav16
-from .student import Student, save_nam
+from .student import PRESETS, Student, save_nam
+from .student_a2 import A2_PRESETS, A2Student
 
 RATE = 48000
+# Every student size: the A1 sizes (single-file, any NAM player) and the A2 sizes.
+STUDENTS = (*PRESETS, *A2_PRESETS)
 DEFAULT_SIGNAL = Path(__file__).resolve().parent / "signals" / "T3K-sweep-v3.wav"
 # Built-in DI clips the Listen section plays every run through (the capture sweep is never used).
 LISTEN_DIR = Path(__file__).resolve().parent / "signals" / "listen"
@@ -59,6 +62,8 @@ def load_recipe(path: str | Path) -> dict:
         r["input"] = str(DEFAULT_SIGNAL)
     if r["mode"] not in ("mix", "morph"):
         raise ValueError("mode must be 'mix' or 'morph'")
+    if r["student"] not in STUDENTS:
+        raise ValueError(f"unknown student {r['student']!r}; choose from {', '.join(STUDENTS)}")
     if not r.get("teachers"):
         raise ValueError("recipe has no teachers")
     if len(r["teachers"]) > MAX_TEACHERS:
@@ -95,7 +100,7 @@ def preemph(x: torch.Tensor, c: float) -> torch.Tensor:
 
 
 @torch.no_grad()
-def predict(model: Student, x: np.ndarray, mix, device, chunk: int = 1 << 16) -> np.ndarray:
+def predict(model: Student | A2Student, x: np.ndarray, mix, device, chunk: int = 1 << 16) -> np.ndarray:
     """Run a long signal through the student in chunks, with exact history."""
     rf = model.receptive_field
     xp = np.concatenate([np.zeros(rf - 1, np.float32), x])
@@ -384,7 +389,7 @@ def train(recipe_path: str | Path, out_root: str | Path | None = None, steps: in
     trained = threading.Event()
     listening = _background(listening_targets, r, data, len(data["targets"]),
                             lambda: None if trained.is_set() else 1)
-    model = Student(r["student"], n_tones=n_tones, embed_dim=r["embed_dim"]).to(device)
+    model = make_student(r["student"], n_tones=n_tones, embed_dim=r["embed_dim"]).to(device)
     rf = model.receptive_field
     print(f"Student '{r['student']}' ({sum(p.numel() for p in model.parameters())} params) on {device}; "
           f"{len(data['x']) / RATE:.1f} s training audio, {len(data['targets'])} target(s)", flush=True)
@@ -616,14 +621,21 @@ def _safe(s: str) -> str:
     return "".join(c if c.isalnum() or c in "-_. " else "_" for c in s).strip()
 
 
-def load_student(run_dir: Path) -> tuple[Student, dict]:
+def make_student(preset: str, n_tones: int = 0, embed_dim: int = 8) -> Student | A2Student:
+    """The student for a recipe's `student` name: an A2 size, or one of the A1 sizes."""
+    if preset in A2_PRESETS:
+        return A2Student(preset, n_tones=n_tones, embed_dim=embed_dim)
+    return Student(preset, n_tones=n_tones, embed_dim=embed_dim)
+
+
+def load_student(run_dir: Path) -> tuple[Student | A2Student, dict]:
     ck = torch.load(Path(run_dir) / "student.pt", map_location="cpu")
-    m = Student(ck["preset"], n_tones=ck["n_tones"], embed_dim=ck["embed_dim"])
+    m = make_student(ck["preset"], n_tones=ck["n_tones"], embed_dim=ck["embed_dim"])
     m.load_state_dict(ck["state"])
     return m.eval(), ck
 
 
-def export(run_dir: Path, weights, filename: str, model: Student | None = None) -> Path:
+def export(run_dir: Path, weights, filename: str, model: Student | A2Student | None = None) -> Path:
     """Write a .nam for a blend point and check it against the Rust runtime."""
     run_dir = Path(run_dir)
     if model is None:
@@ -648,7 +660,7 @@ def export(run_dir: Path, weights, filename: str, model: Student | None = None) 
     return out
 
 
-def _verify(model: Student, path: Path, weights) -> None:
+def _verify(model: Student | A2Student, path: Path, weights) -> None:
     rng = np.random.default_rng(1)
     x = (0.3 * rng.standard_normal(RATE // 2)).astype(np.float32)
     y_torch = predict(model, x, weights, torch.device("cpu"))
