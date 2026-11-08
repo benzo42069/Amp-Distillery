@@ -29,7 +29,7 @@ const LINK_REFRESH_MS = 45 * 60 * 1000;
 const STUDENT_NAMES = { a2: "A2 (plugins)", standard: "A1 Standard", lite: "A1 Lite", feather: "A1 Feather", nano: "A1 Nano",
   "a2-lite": "A2-Lite", "a2-full": "A2-Full" };
 const STUDENT_HINTS = {
-  a2: "A2 (plugins): one .nam with A2-Lite and A2-Full inside, like NAM's official A2 releases. The NAM plugin's Slim knob picks the size (below halfway, including its default, Lite; from halfway Full). Needs a recent version of the free NAM plugin (older players can't open A2 files; pick an A1 size for those). Takes longer to train: it trains both sizes.",
+  a2: "A2 (plugins): one .nam with A2-Lite and A2-Full inside, like NAM's official A2 releases. The NAM plugin's Slim knob picks the size (below halfway, including its default, Lite; from halfway Full). Takes longer to train: it trains both sizes.",
   standard: "A1: a single model that plays in any NAM player, including older plugins.",
   lite: "A1: a single, smaller model that plays in any NAM player.",
   feather: "A1: a single, small model for lighter hardware.",
