@@ -25,11 +25,14 @@ const HOSTED = !!window.DISTILL_HOSTED;
 // Hosted file links last an hour; a finished run left open gets new ones before then.
 const LINK_REFRESH_MS = 45 * 60 * 1000;
 // What each model size is for (the size menu's hint and the run details). The ids are
-// distill/validate.py STUDENTS; "a2" is NAM's official A2 layout, both A2 sizes in one file.
+// distill/validate.py STUDENTS; "a2" is NAM's official A2 layout, both A2 sizes in one file;
+// "a2-full" / "a2-lite" are one A2 size on its own.
 const STUDENT_NAMES = { a2: "A2 (plugins)", standard: "A1 Standard", lite: "A1 Lite", feather: "A1 Feather", nano: "A1 Nano",
-  "a2-lite": "A2-Lite", "a2-full": "A2-Full" };
+  "a2-lite": "A2-Lite only", "a2-full": "A2-Full only" };
 const STUDENT_HINTS = {
-  a2: "A2 (plugins): one .nam with A2-Lite and A2-Full inside, like NAM's official A2 releases. The NAM plugin's Slim knob picks the size (below halfway, including its default, Lite; from halfway Full). Takes longer to train: it trains both sizes.",
+  a2: "A2 (plugins): one .nam with A2-Lite and A2-Full inside, like NAM's official A2 releases. This is the A2 that works with the NAM plugin's Slim knob: below halfway (including its default) plays Lite, from halfway Full. Takes longer to train: it trains both sizes.",
+  "a2-full": "A2-Full only: just the full A2 size in one .nam, for the best sound. Faster to train than A2 (plugins), but the Slim knob does nothing.",
+  "a2-lite": "A2-Lite only: just the small A2 size in one .nam, lightest on the computer. The fastest A2 to train; the Slim knob does nothing.",
   standard: "A1: a single model that plays in any NAM player, including older plugins.",
   lite: "A1: a single, smaller model that plays in any NAM player.",
   feather: "A1: a single, small model for lighter hardware.",

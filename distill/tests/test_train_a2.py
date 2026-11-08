@@ -74,6 +74,16 @@ def test_a2_lite_mix(setup, tmp_path):
     assert isinstance(model, A2Student) and ck["preset"] == "a2-lite"
 
 
+def test_a2_full_mix(setup, tmp_path):
+    """"A2-Full only" (offered on the dashboard): one A2-Full file, 184 neurons in the monitor."""
+    root, teachers = setup
+    run = TR.train(recipe(root, teachers, "mix-a2-full", "mix", "a2-full"), root / "runs")
+    assert json.loads((run / "report.json").read_text())["student"] == "a2-full"
+    assert_genuine_a2(run / "mix-a2-full.nam", "a2-full", tmp_path)
+    snaps = [json.loads(line) for line in (run / "snapshots.jsonl").read_text().splitlines()]
+    assert snaps and all(len(s["neurons"]["h"]) == 184 for s in snaps)
+
+
 def test_a2_lite_morph(setup, tmp_path):
     root, teachers = setup
     run = TR.train(recipe(root, teachers, "morph-a2", "morph", "a2-lite",

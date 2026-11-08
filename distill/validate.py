@@ -24,9 +24,10 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
 N_BANDS = len(DEFAULT_CROSSOVERS) + 1  # Low / Mid / High
 # The model sizes the dashboard and the hosted API offer ("a2" is the default): "a2" is NAM's official A2 release
-# layout (A2-Lite + A2-Full in one file, for plugins); the rest are single A1 models (any
-# player, pedals included). train.py also takes "a2-lite" / "a2-full" (one A2 size) in recipes.
-STUDENTS = ("a2", "standard", "lite", "feather", "nano")
+# layout (A2-Lite + A2-Full in one file, for plugins, sized by the Slim knob); "a2-full" / "a2-lite"
+# are one A2 size on its own (faster to train, no Slim knob); the rest are single A1 models (any
+# player, pedals included).
+STUDENTS = ("a2", "a2-full", "a2-lite", "standard", "lite", "feather", "nano")
 MIN_STEPS, MAX_STEPS = 100, 200_000
 
 RATE = 48000

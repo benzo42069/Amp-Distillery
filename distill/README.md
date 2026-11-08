@@ -164,10 +164,10 @@ Per teacher, besides `path`, `label` and `weight`:
 
 | Size | What you get | Plays in |
 |---|---|---|
-| **A2 (plugins)**, `a2` (the default) | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). | The NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
+| **A2 (plugins)**, `a2` (the default) | One `.nam` holding A2-Lite and A2-Full, laid out exactly like NAM's official A2 releases (a `SlimmableContainer`, format 0.7.0). The A2 that works with the Slim knob. | The NAM plugin. Its **Slim** knob picks the size: below halfway (including its default, 0) A2-Lite, from halfway A2-Full. |
 | A1 `standard` (recommended A1), `lite`, `feather` | One model. | Any NAM player, including older plugins. |
 | A1 `nano` | The smallest single model. | Pedals and other hardware players, and any plugin. |
-| `a2-lite`, `a2-full` (command line only) | One A2 size on its own, a plain WaveNet file. | Players that support A2's layers. |
+| `a2-full`, `a2-lite` ("A2-Full only", "A2-Lite only") | One A2 size on its own, a plain WaveNet file. Faster to train than `a2` (one size, not two). | The NAM plugin; the **Slim** knob does nothing (only `a2` has both sizes). |
 
 An `a2` run trains both sizes together on the same audio (one combined network, the same as two
 separate runs but faster): about 1.6x the time of a Standard run on a CPU. Each size keeps its

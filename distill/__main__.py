@@ -19,7 +19,7 @@ from pathlib import Path
 STUDENTS = ("standard", "lite", "feather", "nano", "a2-lite", "a2-full", "a2")
 STUDENT_HELP = ("model size (default: the recipe's, else a2). a2 = A2 (plugins): A2-Lite + A2-Full in "
                 "one file, like NAM's official A2 releases. standard/lite/feather/nano = one A1 model for any "
-                "player (pedals, e.g. nano). a2-lite / a2-full = a single A2 size")
+                "player (pedals, e.g. nano). a2-full / a2-lite = one A2 size on its own (no Slim knob)")
 
 
 def cmd_list(a):

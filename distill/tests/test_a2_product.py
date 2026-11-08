@@ -33,7 +33,7 @@ def test_dashboard_menu_offers_exactly_the_validated_sizes():
     assert '<option value="a2" selected>A2 (plugins, recommended)</option>' in html and "pedals, e.g. Nano" in html
     js = (STATIC / "app.js").read_text()
     for s in V.STUDENTS:  # every menu entry has a hint and a display name
-        assert re.search(rf'\b{s}: "', js), s
+        assert re.search(rf'(\b{s}|"{s}"): "', js), s
 
 
 def test_a2_is_the_default():
@@ -52,10 +52,26 @@ def test_validate_accepts_a2():
 
 
 @pytest.mark.parametrize("student", ["a2-lite", "a2-full"])
-def test_single_a2_sizes_are_cli_only(student):
-    """The dashboard and hosted API offer the release layout ("a2"), not the single A2 sizes."""
+def test_single_a2_sizes_are_offered(student):
+    """The dashboard and hosted API also offer one A2 size on its own, next to the release layout."""
+    r = V.build_recipe(dict(name="x", student=student, teachers=[dict(path="a.nam", weight=1, label="a")]),
+                       lambda e: e["path"])
+    assert r["student"] == student
+    html = (STATIC / "index.html").read_text()
+    group = re.search(r'<optgroup label="A2 \(NAM plugin\)">.*?</optgroup>', html, re.S).group(0)
+    assert re.findall(r'<option value="([^"]+)"', group) == ["a2", "a2-full", "a2-lite"]
+    js = (STATIC / "app.js").read_text()
+    hints = re.search(r"const STUDENT_HINTS = \{.*?\n\};", js, re.S).group(0)
+    assert "Slim knob does nothing" in re.search(rf'"{student}": "[^"]*"', hints).group(0)
+
+
+def test_single_a2_sizes_train_faster_than_a2():
+    assert W.time_limit(30000, 8, "a2-lite") < W.time_limit(30000, 8, "a2-full") < W.time_limit(30000, 8, "a2")
+
+
+def test_unknown_size_is_refused():
     with pytest.raises(ValueError, match="Unknown model size"):
-        V.build_recipe(dict(name="x", student=student, teachers=[dict(path="a.nam", weight=1, label="a")]),
+        V.build_recipe(dict(name="x", student="a2-huge", teachers=[dict(path="a.nam", weight=1, label="a")]),
                        lambda e: e["path"])
 
 
