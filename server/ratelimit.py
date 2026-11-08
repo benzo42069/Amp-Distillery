@@ -74,3 +74,9 @@ def client_ip(request: Request) -> str:
             return str(ip.ipv4_mapped)
         return str(ipaddress.ip_network(f"{ip}/64", strict=False))
     return str(ip)
+
+
+def browser_id(request: Request) -> str | None:
+    """The random id the site keeps in this browser (X-Browser-Id), used only for the
+    one-free-grant-per-browser brake. Anyone can change it; it stops casual repeat sign-ups."""
+    return request.headers.get("x-browser-id") or None

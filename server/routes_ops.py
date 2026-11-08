@@ -57,12 +57,14 @@ def body_refusal(request: Request) -> JSONResponse | None:
     return None
 
 
-def content_security_policy(supabase_url: str, public_url: str = "", google: bool = False) -> str:
+def content_security_policy(supabase_url: str, public_url: str = "", google: bool = False,
+                            turnstile: bool = False) -> str:
     """Scripts only from this site (supabase-js is served from /static/vendor). Supabase is
     reached for sign-in (fetch) and preview audio (signed storage links). Cloudflare injects
     its Web Analytics beacon into every page, so its two hosts are allowed too. public_url is
     where local storage's signed links point (development), which may not be the page's origin
-    (127.0.0.1 vs localhost). google: allow Google's sign-in script and its button frame."""
+    (127.0.0.1 vs localhost). google: allow Google's sign-in script and its button frame.
+    turnstile: allow Cloudflare Turnstile's script and its challenge frame."""
     origins = []
     for u in (supabase_url, public_url):
         parts = urlsplit(u.strip())
@@ -73,11 +75,13 @@ def content_security_policy(supabase_url: str, public_url: str = "", google: boo
     supa = " ".join(origins)
     beacon_js, beacon_api = "https://static.cloudflareinsights.com", "https://cloudflareinsights.com"
     gsi = "https://accounts.google.com/gsi/"
+    ts = "https://challenges.cloudflare.com"
+    frames = ([gsi] if google else []) + ([ts] if turnstile else [])
     return "; ".join([
         "default-src 'self'",
-        f"script-src 'self' {beacon_js}" + (f" {gsi}client" if google else ""),
+        f"script-src 'self' {beacon_js}" + (f" {gsi}client" if google else "") + (f" {ts}" if turnstile else ""),
         f"connect-src 'self' {supa} {beacon_api}".rstrip() + (f" {gsi}" if google else ""),
-        *([f"frame-src {gsi}"] if google else []),
+        *([f"frame-src {' '.join(frames)}"] if frames else []),
         f"media-src 'self' blob: {supa}".rstrip(),
         "img-src 'self' data: blob:",
         "style-src 'self' 'unsafe-inline'" + (f" {gsi}style" if google else ""),  # inline styles: the dashboard
@@ -92,7 +96,8 @@ def content_security_policy(supabase_url: str, public_url: str = "", google: boo
 def register(app, s, current_user) -> None:
     https = s.settings.public_url.startswith("https://")
     csp = content_security_policy(s.settings.supabase_url, s.settings.public_url,
-                                  google=bool(s.settings.google_client_id) and "google" in s.settings.auth_providers)
+                                  google=bool(s.settings.google_client_id) and "google" in s.settings.auth_providers,
+                                  turnstile=bool(s.settings.turnstile_site_key))
 
     @app.middleware("http")
     async def limits_and_headers(request: Request, call_next):

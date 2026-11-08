@@ -27,6 +27,8 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
     const opts = Object.assign({}, init);
     opts.headers = new Headers((init && init.headers) || {});
     opts.headers.set("Authorization", `Bearer ${s.access_token}`);
+    const bid = a.browserId();
+    if (bid) opts.headers.set("X-Browser-Id", bid);
     const r = await realFetch(input, opts);
     if (r.status === 401) { await toSignIn(a); return never(); }
     return r;

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from . import credits as C
 from . import payments as P
 from .auth import User, bearer
-from .ratelimit import client_ip
+from .ratelimit import browser_id, client_ip
 
 MAX_WEBHOOK_BODY = 1024 * 1024
 
@@ -58,7 +58,7 @@ def register(app, s, current_user) -> None:
         if not can_sell(user.id):
             raise HTTPException(503, "Buying credits opens soon.")
         lp = provider()
-        C.ensure_profile(s.db, user.id, user.email, client_ip(request))
+        C.ensure_profile(s.db, user.id, user.email, client_ip(request), browser_id(request))
         try:
             url = lp.checkout(user.id, user.email, pack.variant_id, f"{st.public_url}/credits.html?thanks=1")
         except Exception as e:

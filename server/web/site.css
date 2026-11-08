@@ -103,3 +103,7 @@ button.ghost.apple::before { border-image: none; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 12px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Cloudflare Turnstile: only shows when Cloudflare wants a click (auth.js captcha()). */
+.captcha { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1000; }
+.captcha:empty { display: none; }
