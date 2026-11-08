@@ -230,10 +230,12 @@ function renderBands() {
   document.querySelectorAll(".blend-row").forEach((r) => {
     r.classList.toggle("by-band", bandsActive());
     const s = r.querySelector("input[type=range]");
-    if (s) s.disabled = bandsActive();
+    if (s) {
+      s.disabled = bandsActive();
+      if (bandsActive()) s.title = "Set by Tone bands below"; else s.removeAttribute("title");
+    }
   });
-  if (!bandsActive()) return;
-  if (!box.open) box.open = true;
+  if (!bandsActive()) { updatePcts(); return; }
   grid.append(el("div", { class: "band-head" }, el("span"), ...BANDS.map((b) => el("span", {}, el("b", {}, b.name), ` ${b.range}`))));
   S.picked.forEach((p, i) => {
     if (!p.bands) p.bands = BANDS.map(() => p.weight);
@@ -346,12 +348,16 @@ function trainAgain(d) {
   for (const t of recipe.teachers || []) {
     const id = t.file || t.path;
     const row = S.library.find((r) => r.path === id || r.path === t.path);
-    if (row) picked.push({ path: row.path, file: row.file, label: t.label, auto: false, weight: Math.max(0, Math.min(100, Math.round(t.weight ?? 50))),
-      bands: Array.isArray(t.band_weights) && t.band_weights.length === BANDS.length ? t.band_weights.map(Number) : null });
+    if (row) picked.push({ path: row.path, file: row.file, label: t.label, auto: false, weight: Math.max(0, Number(t.weight ?? 50)),
+      bands: Array.isArray(t.band_weights) && t.band_weights.length === BANDS.length ? t.band_weights.map((v) => Math.max(0, Number(v))) : null });
   }
-  // A recipe's band shares can go up to 1,000 (recipe files); scale them all onto the 0-100 sliders.
-  const top = Math.max(0, ...picked.flatMap((p) => p.bands || []));
-  for (const p of picked) if (p.bands) p.bands = p.bands.map((v) => Math.round(top > 100 ? (100 * v) / top : v));
+  // Recipe files can use weights and band shares up to 1,000, or a 0-1 scale. Put every weight and
+  // share on the 0-100 sliders with one scale, so the blend stays the same, and never round a
+  // non-zero value down to 0 (that would drop an amp from a band).
+  const top = Math.max(0, ...picked.flatMap((p) => [p.weight, ...(p.bands || [])]));
+  const k = top > 100 || (top > 0 && top <= 1) ? 100 / top : 1;
+  const fit = (v) => (v > 0 ? Math.min(100, Math.max(1, Math.round(v * k))) : 0);
+  for (const p of picked) { p.weight = fit(p.weight); if (p.bands) p.bands = p.bands.map(fit); }
   S.bandsOn = picked.some((p) => p.bands);
   if (S.bandsOn) for (const p of picked) if (!p.bands) p.bands = BANDS.map(() => p.weight);
   const m = $("#trainMsg");
@@ -366,6 +372,7 @@ function trainAgain(d) {
   S.nameTouched = true;
   renderLibrary();
   renderBlend();
+  if (S.bandsOn && S.picked.length >= 2) $("#bandsBox").open = true;
   validate();
   if (picked.length < (recipe.teachers || []).length) { m.textContent = "Some models from that run aren't in your library any more; the rest are loaded."; m.className = "msg wait"; }
   document.getElementById("runName")?.scrollIntoView({ behavior: "smooth", block: "center" });

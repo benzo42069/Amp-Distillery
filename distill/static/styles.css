@@ -383,7 +383,8 @@ pre.log {
     align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; }
   #trainBar::before { border-image: url(assets/glass-panel.svg) 84 fill / 84px / 36px stretch; }
   #trainBarText { font-weight: 600; }
-  .layout { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+  /* Room at the bottom so the sticky bar never covers the last rows (the tone bands, say). */
+  .layout { grid-template-columns: 1fr; padding: 16px 16px 88px; gap: 16px; }
   .brandbar { padding: 16px 16px 0; }
   .wordmark { font-size: 18px; }
   .main-col { gap: 16px; }
