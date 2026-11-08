@@ -50,10 +50,10 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PROGRESS_EVERY = 1.0  # seconds between progress posts (live frames ride along)
 MAX_SNAPSHOTS = 80  # the API keeps a rolling window of this many
 STEPS_PER_SECOND = 28  # RTX 4000 Ada, standard student (benchmark of 2026-11-06)
-# Time per step relative to Standard. Measured on CPU (batch 16 x 8192, 2026-11-08): "a2" trains
-# both A2 sizes, 1.6x Standard there. Not yet benchmarked on the GPU, so each A2 size gets a margin
-# over its CPU guess to be safe: "a2" 2x, "a2-full" 1.5x, "a2-lite" 1.2x.
-STEP_COST = {"a2": 2.0, "a2-full": 1.5, "a2-lite": 1.2}
+# Time per step relative to Standard, with a margin. GPU benchmark (RTX A6000, 3,000 steps,
+# 2026-11-08): Standard 20.9 steps/s, "a2" 16.6 (1.26x the time; it trains both A2 sizes),
+# "a2-full" 20.5 (1.02x), "a2-lite" 20.7 (1.01x). On a CPU "a2" is 1.6x.
+STEP_COST = {"a2": 1.5, "a2-full": 1.2, "a2-lite": 1.2}
 GRACE = 90  # seconds after a stop at the time limit before the run is killed
 OUTPUTS = ("*.nam", "report.json", "student.pt", "preview-*.wav")
 CACHE_LIMIT = 10 * 1024 ** 3  # render cache on local disk, oldest files dropped past this

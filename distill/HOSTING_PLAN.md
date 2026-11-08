@@ -86,13 +86,13 @@ service key. Tested with the anon key, a signed-in user and a second account bef
   Feather cost the same. New verified accounts get **34,000** once. First pack: **$5 = 50,000**.
   Kept as is after the benchmark, so GPU stays about 5% of the price (section 11).
 - **A2 (plugins) runs** (`student: "a2"`, the default size, A2-Lite and A2-Full trained together, 2026-11-08) cost the
-  same credits as any other run. They take longer: 1.6x a Standard run per step on a CPU, not yet
-  measured on the GPU, so the worker and the watchdog allow 2x (`STEP_COST` in
-  `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by it). The single
-  sizes get 1.5x (A2-Full only) and 1.2x (A2-Lite only), also guesses with a margin. That puts GPU
-  at roughly 8–10% of an A2 run's price instead of 5%. Re-check with the M0 benchmark on the GPU
-  (`python -m distill bench --student a2`, then `a2-full` and `a2-lite`) and set each `STEP_COST`
-  entry to its measured ratio, with some margin.
+  same credits as any other run. GPU benchmark (2026-11-08, RTX A6000, 3,000 steps, the 4000 Ada
+  and A4000 were sold out): Standard 20.9 steps/s, `a2` 16.6 (1.26x the time), `a2-full` 20.5
+  (1.02x), `a2-lite` 20.7 (1.01x); an 8-teacher `a2` run ran at 16.2 with no memory trouble. (On a
+  CPU `a2` is 1.6x.) The worker and the watchdog allow `a2` 1.5x and the single sizes 1.2x
+  (`STEP_COST` in `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by
+  it). GPU stays at roughly 6% of an A2 run's price. Note the A6000 ran Standard at 20.9 steps/s,
+  slower than the 4000 Ada's 28; the limit's 1.5x factor covers that (28 ÷ 20.9 = 1.34).
 - **The locking rule:** every change to a user's balance starts with
   `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
   one user's balance changes, so two tabs can't both pass the balance check.
@@ -152,21 +152,20 @@ is a later addition; at launch the user just resubmits for free.
 - **Time limits line up:** steps are capped at 100–60,000. At the measured ~28 steps/s, 60,000
   steps train in about 36 minutes, plus about 22 s of render per teacher (~3 minutes for 8). The
   hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
-  (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
-  75 minutes (and `RUNPOD_TIMEOUT_S=4500` on the API to match). If a slower GPU type is ticked (the
-  A4000 wasn't measured), lower the 28 to its speed first. An A2 (plugins) run's limit counts its
-  steps double (above), and the API refuses a run whose limit plus 6.5 minutes of slack (start-up
-  grace and file transfer) passes the endpoint timeout. Decision (2026-11-08): allow every A2 run
-  the dashboard offers, up to 30,000 steps with 8 teachers. That run needs about 67 minutes under
-  the 2x guess, so the timeout is 75 minutes, not 65. (At 65 minutes, A2 runs of 30,000 steps with
-  6 or more teachers were refused.) Once the GPU benchmark sets `STEP_COST["a2"]` to the measured
-  ratio the margin grows (at 1.6x that run needs about 56 minutes). Only A2 runs over the
-  dashboard's 30,000 steps (API only) can still be refused.
+  (60,000 steps, 8 teachers) gets about 60 minutes. `RUNPOD_TIMEOUT_S` on the API is 3900
+  (65 minutes); the live endpoint's own execution timeout is higher (12,000 s on 2026-11-08), so
+  the worker's time limit, not RunPod, ends an over-long run. If a much slower GPU type is ticked,
+  lower the 28 to its speed first. An A2 (plugins) run's limit counts its steps 1.5x (above), and
+  the API refuses a run whose limit plus 6.5 minutes of slack (start-up grace and file transfer)
+  passes `RUNPOD_TIMEOUT_S`. Every run the dashboard offers fits: the longest, `a2` at 30,000
+  steps with 8 teachers, needs about 53 minutes. (Before the GPU benchmark, the 2x guess needed
+  67 minutes and a 75-minute timeout; that change was not needed in the end.) Only A2 runs over
+  the dashboard's 30,000 steps (API only) can still be refused.
 - **Deploy order for the A2 sizes:** a worker image from before them doesn't refuse `a2`. Its
   `validate.py` swaps an unknown size for Standard, so it would train an A2 run as Standard and
   time it as one. RunPod moves workers to a new build gradually, and the API deploy is a separate
   step, so follow the order in `docs/operations.md` §2: the worker build active and old workers
-  gone first, then the 75-minute timeout, then the API. As a backstop, the API refuses to deliver
+  gone first, then the API. As a backstop, the API refuses to deliver
   a model whose `report.json` names a different size than the run ordered (`_wrong_size` in
   `server/runs.py`); that run fails and its credits are returned.
 
