@@ -818,7 +818,8 @@ function pickNode() {
     pickV.project(camera);
     if (pickV.z > 1) continue;
     const sx = ((pickV.x + 1) / 2) * r.width, sy = ((1 - pickV.y) / 2) * r.height;
-    const rad = Math.max(6, (A.size.array[i] * neuronMaterial.uniforms.scale.value) / dist / 2) + 3;
+    // The point size is in device pixels and the mouse in CSS pixels.
+    const rad = Math.max(6, (A.size.array[i] * neuronMaterial.uniforms.scale.value) / renderer.getPixelRatio() / dist / 2) + 3;
     const d = Math.hypot(sx - m.x, sy - m.y);
     if (d < rad && d / rad + dist * 0.001 < bestD) { bestD = d / rad + dist * 0.001; best = i; }
   }
@@ -855,7 +856,7 @@ canvas.addEventListener("pointermove", (e) => {
   const r = canvas.getBoundingClientRect();
   atom.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
   atom.moved = true;
-  lastInput = performance.now(); // draws at the capped interactive rate, not once per mouse event
+  noteInput(); // draws at the capped interactive rate, not once per mouse event
 });
 canvas.addEventListener("pointerleave", () => { if (atom) { atom.mouse = null; atom.moved = true; dirty = true; } });
 
@@ -1059,14 +1060,22 @@ $("sharesToggle").addEventListener("click", () => {
  * centre and pulled back until the scene fits it. */
 
 let az = -0.5, el = 0.3, zoom = 1, dist = 21, lastInput = -1e9, free = null;
+// The idle sway turns the view a little while nobody touches it. Input folds the sway shown
+// into the angle, so the view never jumps when the mouse arrives; the sway then eases back in.
+let swayShown = 0, swayT = 0; // swayT: sway clock, advanced only on drawn frames
+const SWAY_AFTER_MS = 4000, SWAY_EASE_MS = 3000;
+function noteInput() { az += swayShown; swayShown = 0; lastInput = performance.now(); }
 const look = new THREE.Vector3(0, -0.6, -2.5);
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
-  const sx = e.clientX, sy = e.clientY, a0 = az, e0 = el;
+  noteInput();
+  const sx = e.clientX, sy = e.clientY, e0 = el;
+  let a0 = az;
   const move = (m) => {
+    a0 += swayShown; swayShown = 0; // a still hold long enough for the sway to return: keep it
     az = a0 - (m.clientX - sx) * 0.006;
     el = Math.max(-0.1, Math.min(1.2, e0 + (m.clientY - sy) * 0.005));
-    lastInput = performance.now();
+    noteInput();
     dirty = true;
   };
   const up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
@@ -1076,7 +1085,7 @@ canvas.addEventListener("pointerdown", (e) => {
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   zoom = Math.max(0.45, Math.min(2, zoom * (1 + e.deltaY * 0.001)));
-  lastInput = performance.now();
+  noteInput();
   dirty = true;
 }, { passive: false });
 
@@ -1163,7 +1172,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const interacting = now - lastInput < 600;
   const awake = now - Math.max(lastInput, lastSnapAt) < 20000;
-  const idle = now - lastInput > 4000 && !reduceMotion && awake;
+  const idle = now - lastInput > SWAY_AFTER_MS && !reduceMotion && awake;
   const moving = snaps.some((s) => Math.abs(s.goal - s.line.position.z) > 0.002);
   const playing = livePlaying();
   if (playing) lastSnapAt = now; // a moving front line keeps the scene awake
@@ -1178,7 +1187,11 @@ function frame(now) {
   const dt = Math.min(100, now - lastDraw);
   lastDraw = now;
   dirty = false;
-  const a = az + (idle ? Math.sin(now / 9000) * 0.14 : 0);
+  // The sway runs on its own clock that only moves on drawn frames (dt is capped), so a redraw
+  // while asleep or a wake by snapshot carries on from where it stopped instead of jumping.
+  swayT += dt;
+  swayShown = reduceMotion ? 0 : Math.sin(swayT / 9000) * 0.14 * smooth(0, 1, (now - lastInput - SWAY_AFTER_MS) / SWAY_EASE_MS);
+  const a = az + swayShown;
   const R = dist * zoom;
   camera.position.set(look.x + R * Math.sin(a) * Math.cos(el), look.y + R * Math.sin(el), look.z + R * Math.cos(a) * Math.cos(el));
   camera.lookAt(look);
