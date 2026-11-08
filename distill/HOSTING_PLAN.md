@@ -88,9 +88,11 @@ service key. Tested with the anon key, a signed-in user and a second account bef
 - **A2 (plugins) runs** (`student: "a2"`, the default size, A2-Lite and A2-Full trained together, 2026-11-08) cost the
   same credits as any other run. They take longer: 1.6x a Standard run per step on a CPU, not yet
   measured on the GPU, so the worker and the watchdog allow 2x (`STEP_COST` in
-  `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by it). That puts GPU
+  `distill/worker.py`; the time limit below multiplies the `steps ÷ 28` part by it). The single
+  sizes get 1.5x (A2-Full only) and 1.2x (A2-Lite only), also guesses with a margin. That puts GPU
   at roughly 8–10% of an A2 run's price instead of 5%. Re-check with the M0 benchmark on the GPU
-  (`python -m distill bench --student a2`) and set `STEP_COST["a2"]` to the measured ratio.
+  (`python -m distill bench --student a2`, then `a2-full` and `a2-lite`) and set each `STEP_COST`
+  entry to its measured ratio, with some margin.
 - **The locking rule:** every change to a user's balance starts with
   `SELECT … FROM profiles WHERE user_id = $1 FOR UPDATE` in the same transaction. That serialises
   one user's balance changes, so two tabs can't both pass the balance check.
@@ -151,16 +153,22 @@ is a later addition; at launch the user just resubmits for free.
   steps train in about 36 minutes, plus about 22 s of render per teacher (~3 minutes for 8). The
   hard time limit per run is `1.5 × (steps ÷ 28 + 25 s × teachers + 60 s)`, so the longest run
   (60,000 steps, 8 teachers) gets about 60 minutes. Set the RunPod endpoint execution timeout to
-75 minutes (and `RUNPOD_TIMEOUT_S=4500` on the API to match). If a slower GPU type is ticked (the
-A4000 wasn't measured), lower the 28 to its speed first. An A2 (plugins) run's limit counts its
-steps double (above), and the API refuses a run whose limit plus 6.5 minutes of slack (start-up
-grace and file transfer) passes the endpoint timeout. Decision (2026-11-08): allow every A2 run
-the dashboard offers, up to 30,000 steps with 8 teachers. That run needs about 67 minutes under the
-2x guess, so the timeout is 75 minutes, not 65. (At 65 minutes, A2 runs of 30,000 steps with 6 or
-more teachers were refused.) Once the GPU benchmark sets `STEP_COST["a2"]` to the measured ratio
-the margin grows (at 1.6x that run needs about 56 minutes). Only A2 runs over the dashboard's
-30,000 steps (API only) can still be refused. Deploy the worker image before the API that offers
-`a2`: an older worker rejects the size and would time the run as Standard.
+  75 minutes (and `RUNPOD_TIMEOUT_S=4500` on the API to match). If a slower GPU type is ticked (the
+  A4000 wasn't measured), lower the 28 to its speed first. An A2 (plugins) run's limit counts its
+  steps double (above), and the API refuses a run whose limit plus 6.5 minutes of slack (start-up
+  grace and file transfer) passes the endpoint timeout. Decision (2026-11-08): allow every A2 run
+  the dashboard offers, up to 30,000 steps with 8 teachers. That run needs about 67 minutes under
+  the 2x guess, so the timeout is 75 minutes, not 65. (At 65 minutes, A2 runs of 30,000 steps with
+  6 or more teachers were refused.) Once the GPU benchmark sets `STEP_COST["a2"]` to the measured
+  ratio the margin grows (at 1.6x that run needs about 56 minutes). Only A2 runs over the
+  dashboard's 30,000 steps (API only) can still be refused.
+- **Deploy order for the A2 sizes:** a worker image from before them doesn't refuse `a2`. Its
+  `validate.py` swaps an unknown size for Standard, so it would train an A2 run as Standard and
+  time it as one. RunPod moves workers to a new build gradually, and the API deploy is a separate
+  step, so follow the order in `docs/operations.md` §2: the worker build active and old workers
+  gone first, then the 75-minute timeout, then the API. As a backstop, the API refuses to deliver
+  a model whose `report.json` names a different size than the run ordered (`_wrong_size` in
+  `server/runs.py`); that run fails and its credits are returned.
 
 ## 6. GPU worker
 

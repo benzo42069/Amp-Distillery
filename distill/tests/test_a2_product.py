@@ -78,12 +78,13 @@ def test_unknown_size_is_refused():
 def test_worker_time_limit_by_size():
     base = W.time_limit(12000, 2)
     assert W.time_limit(12000, 2, "standard") == base
-    for s in ("lite", "feather", "nano", "a2-lite"):
+    for s in ("lite", "feather", "nano"):
         assert W.time_limit(12000, 2, s) == base
     # Only the training part scales; rendering the teachers and the fixed overhead do not.
     train_part = 1.5 * 12000 / W.STEPS_PER_SECOND
     assert W.time_limit(12000, 2, "a2") == pytest.approx(base + train_part * (W.STEP_COST["a2"] - 1))
-    assert W.time_limit(12000, 2, "a2-full") > base
+    for s in ("a2-full", "a2-lite"):
+        assert W.time_limit(12000, 2, s) == pytest.approx(base + train_part * (W.STEP_COST[s] - 1))
 
 
 def test_cli_train_student_overrides_the_recipe(tmp_path, monkeypatch):

@@ -51,8 +51,9 @@ PROGRESS_EVERY = 1.0  # seconds between progress posts (live frames ride along)
 MAX_SNAPSHOTS = 80  # the API keeps a rolling window of this many
 STEPS_PER_SECOND = 28  # RTX 4000 Ada, standard student (benchmark of 2026-11-06)
 # Time per step relative to Standard. Measured on CPU (batch 16 x 8192, 2026-11-08): "a2" trains
-# both A2 sizes, 1.6x Standard there. Not yet benchmarked on the GPU, so "a2" gets 2x to be safe.
-STEP_COST = {"a2": 2.0, "a2-full": 1.3, "a2-lite": 1.0}
+# both A2 sizes, 1.6x Standard there. Not yet benchmarked on the GPU, so each A2 size gets a margin
+# over its CPU guess to be safe: "a2" 2x, "a2-full" 1.5x, "a2-lite" 1.2x.
+STEP_COST = {"a2": 2.0, "a2-full": 1.5, "a2-lite": 1.2}
 GRACE = 90  # seconds after a stop at the time limit before the run is killed
 OUTPUTS = ("*.nam", "report.json", "student.pt", "preview-*.wav")
 CACHE_LIMIT = 10 * 1024 ** 3  # render cache on local disk, oldest files dropped past this

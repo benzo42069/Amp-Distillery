@@ -383,6 +383,24 @@ def test_done_without_the_model_fails(client, services, user, dburi):
     assert run_row(dburi, run_id)["status"] == "failed" and bal(dburi, uid) == 34000
 
 
+@pytest.mark.parametrize("trained, status", [("standard", "failed"), ("a2", "done")])
+def test_a_model_of_the_wrong_size_is_not_delivered(client, services, user, dburi, trained, status):
+    """An out-of-date worker trains an A2 run (the default) as Standard: refund it, don't deliver it."""
+    uid, h = user
+    run_id, token, start = started(client, services, user)
+    assert start["request"]["student"] == "a2"
+    ups = worker(client, "uploads", run_id, token, files=[dict(name="first.nam", size=10),
+                                                          dict(name="report.json", size=10)]).json()["uploads"]
+    client.put(ups["first.nam"], content=nam_bytes("out"))
+    client.put(ups["report.json"], content=json.dumps(dict(student=trained, best_mean_val_esr=0.01)))
+    worker(client, "done", run_id, token, ok=True, steps_done=2000, files=["first.nam", "report.json"])
+    row = run_row(dburi, run_id)
+    assert row["status"] == status
+    if status == "failed":
+        assert "wrong model size" in row["error"] and "ordered a2, worker trained standard" in row["internal_error"]
+        assert bal(dburi, uid) == 34000
+
+
 def test_done_when_storage_gives_no_size(client, services, user, dburi, monkeypatch):
     # Supabase reported uploaded JSON files with no size (read as 0): a file that exists is present.
     uid, h = user
