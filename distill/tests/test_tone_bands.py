@@ -75,3 +75,67 @@ def test_page_offers_the_band_controls():
     assert len(re.findall(r'\{ name: "(Low|Mid|High)"', js)) == V.N_BANDS
     assert "band_weights: p.bands.slice()" in js  # sent with the run
     assert "t.band_weights" in js  # and restored by Train again
+
+
+def test_morph_refuses_bands():
+    teachers = [dict(path="a.nam", label="a", weight=1, band_weights=[100, 0, 0]),
+                dict(path="b.nam", label="b", weight=1, band_weights=[0, 100, 100])]
+    with pytest.raises(ValueError, match="only apply to Mix"):
+        V.build_recipe(dict(name="x", mode="morph", teachers=teachers), lambda t: t["path"])
+
+
+def test_band_amps_weigh_their_average_share():
+    """The bands decide the blend: zero overall weights are fine, and an amp silent in every
+    band is out of the blend (not heard, never the alignment reference)."""
+    r = build([100, 0, 50], [0, 90, 60], [0, 0, 0], weights=[0, 0, 0])
+    assert [t["weight"] for t in r["teachers"]] == [50.0, 50.0, 0.0]
+    # An amp without bands keeps its weight, which is also its share of every band.
+    assert build([0, 60, 30], None, weights=[5, 40])["teachers"][1]["weight"] == 40
+
+
+def test_train_recipe_files_follow_the_same_rules(tmp_path):
+    from distill import train as TR
+    p = tmp_path / "r.json"
+    p.write_text('{"mode": "mix", "teachers": [{"path": "a.nam", "weight": 0, "band_weights": [0, 30, 60]},'
+                 ' {"path": "b.nam", "band_weights": [0, 0, 0]}]}')
+    assert [t["weight"] for t in TR.load_recipe(p)["teachers"]] == [30.0, 0.0]
+    p.write_text('{"mode": "morph", "teachers": [{"path": "a.nam", "band_weights": [1, 0, 0]},'
+                 ' {"path": "b.nam", "band_weights": [0, 1, 1]}]}')
+    with pytest.raises(ValueError, match="only apply to mix"):
+        TR.load_recipe(p)
+    for bad in ('"abc"', "[]", "[1, 2]", "[-5, 0, 0]", '[1, "x", 2]'):
+        p.write_text('{"teachers": [{"path": "a.nam", "band_weights": %s}]}' % bad)
+        with pytest.raises(ValueError, match="band_weights must be a list of 3"):
+            TR.load_recipe(p)
+
+
+@pytest.mark.parametrize("n", [2, 3, 8])
+def test_uncorrelated_amps_keep_their_full_boost(n):
+    """Blending n uncorrelated amps loses sqrt(n) in level; the cap must not cut that."""
+    rng = np.random.default_rng(n)
+    ys = [rng.standard_normal(48000).astype(np.float32) for _ in range(n)]
+    _, gains = SH.band_mix(ys, [[1, 1, 1]] * n, SH.band_irs())
+    assert np.allclose(gains, np.sqrt(n), rtol=0.05)
+
+
+def test_cancelling_amps_get_a_capped_boost(capsys):
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal(96000).astype(np.float32)
+    b = (-0.9 * a + np.sqrt(1 - 0.81) * rng.standard_normal(96000)).astype(np.float32)
+    _, gains = SH.band_mix([a, b], [[1, 1, 1], [1, 1, 1]], SH.band_irs())
+    cap = SH.BAND_GAIN_MARGIN * np.sqrt(2)  # 1 / sqrt(0.5² + 0.5²) times the margin: +6 dB
+    assert np.allclose(gains, cap)
+    assert "capped" in capsys.readouterr().out
+
+
+def test_unequal_amps_that_do_not_cancel_are_not_capped(capsys):
+    """A quiet amp with a big share next to a loud one needs a big boost without cancelling:
+    the cap is measured against these amps' own uncorrelated level, not equal levels."""
+    rng = np.random.default_rng(2)
+    loud = rng.standard_normal(96000).astype(np.float32)
+    quiet = (0.1 * rng.standard_normal(96000)).astype(np.float32)  # 20 dB down
+    irs = SH.band_irs()
+    _, gains = SH.band_mix([quiet, loud], [[90, 90, 90], [10, 10, 10]], irs)
+    w = np.array([0.9, 0.1]); e = np.array([0.01, 1.0])
+    assert np.allclose(gains, np.sqrt((w @ e) / (w ** 2 @ e)), rtol=0.05)  # about +7.8 dB
+    assert "capped" not in capsys.readouterr().out
