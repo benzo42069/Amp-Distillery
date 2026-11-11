@@ -87,14 +87,19 @@ def build_recipe(body: dict, teacher_path: Callable[[dict], str],
                     or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1000
                                for v in bands)):
                 raise ValueError(f"Tone bands need {N_BANDS} values between 0 and 1000.")
+            if morph:
+                raise ValueError("Tone bands only apply to Mix runs, not Morph.")
             entry["band_weights"] = [float(v) for v in bands]
+            # The bands decide the blend, so the amp's overall weight is its average share
+            # (as the dashboard sends it). An amp with every band at zero is then out of the blend.
+            entry["weight"] = sum(entry["band_weights"]) / N_BANDS
         clean.append(entry)
-    if not morph and sum(t["weight"] for t in clean) <= 0:
-        raise ValueError("At least one weight must be above zero.")
     if any("band_weights" in t for t in clean):
         shares = [t.get("band_weights") or [t["weight"]] * N_BANDS for t in clean]
         if any(sum(s[b] for s in shares) <= 0 for b in range(N_BANDS)):
             raise ValueError("Every tone band needs at least one model above zero.")
+    if not morph and sum(t["weight"] for t in clean) <= 0:
+        raise ValueError("At least one weight must be above zero.")
     steps = int(_number(body.get("steps", 12000), "steps"))
     student = body.get("student") or "a2"
     if student not in STUDENTS:  # never swap in a different size behind the user's back

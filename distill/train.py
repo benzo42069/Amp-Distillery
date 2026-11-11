@@ -79,6 +79,16 @@ def load_recipe(path: str | Path, student: str | None = None) -> dict:
         t["drive_db"] = float(t.get("drive_db", 0.0))
         if abs(t["drive_db"]) > S.MAX_DRIVE_DB:
             raise ValueError(f"drive_db must be within ±{S.MAX_DRIVE_DB:g} dB")
+        if t.get("band_weights") is not None:
+            bw, n = t["band_weights"], len(r["crossovers"] or S.DEFAULT_CROSSOVERS) + 1
+            if (not isinstance(bw, list) or len(bw) != n
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in bw)):
+                raise ValueError(f"band_weights must be a list of {n} numbers, none below zero")
+            if r["mode"] != "mix":
+                raise ValueError("band_weights (tone bands) only apply to mix runs")
+            # The bands decide the blend: the amp's overall weight (used to pick the alignment
+            # reference and reported as its share) is its average band share.
+            t["weight"] = float(np.mean(t["band_weights"]))
     return r
 
 

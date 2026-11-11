@@ -18,6 +18,10 @@ DEFAULT_CROSSOVERS = [300.0, 2000.0]  # Low / Mid / High
 IR_LEN = 1 << 15  # 0.68 s; the slowest filter here (LR4 at 300 Hz) has decayed far below audibility
 MAX_LAG = 240  # 5 ms each way
 MAX_DRIVE_DB = 24.0
+# A band's level boost may go this far above what fully uncorrelated amps would need (+3 dB).
+# Amps that partly cancel in a band would otherwise get that band turned up a lot, which
+# mostly turns up what is left of the cancellation and tilts the tone toward that band.
+BAND_GAIN_MARGIN = math.sqrt(2)
 
 
 def _butter2(kind: str, fc: float) -> tuple[np.ndarray, np.ndarray]:
@@ -124,6 +128,9 @@ def band_mix(ys: list[np.ndarray], band_weights: list[list[float]], irs: list[np
     to the weighted average energy of the amps in it, so "lows from amp A" keeps amp A's
     low-end level. The gains come from the training audio; pass them back in (band_gains)
     to shape the validation audio identically. Returns (mix, band_gains).
+
+    Amps that partly cancel in a band would need more than that; the boost is capped at
+    BAND_GAIN_MARGIN above what the same amps would need if they were uncorrelated there.
     """
     w = np.array(band_weights, np.float64)
     if w.shape != (len(ys), len(irs)):
@@ -143,6 +150,14 @@ def band_mix(ys: list[np.ndarray], band_weights: list[list[float]], irs: list[np
                        for a in range(len(ys)) if parts[a][b] is not None)
             got = float(np.mean(np.square(mixed, dtype=np.float64)))
             g = math.sqrt(want / got) if got > 0 else 1.0
+            # What the band would need if the amps in it were uncorrelated: their energies add.
+            apart = sum(w[a, b] ** 2 * float(np.mean(np.square(parts[a][b], dtype=np.float64)))
+                        for a in range(len(ys)) if parts[a][b] is not None)
+            cap = BAND_GAIN_MARGIN * (math.sqrt(want / apart) if apart > 0 else 1.0)
+            if g > cap:
+                print(f"Band {b + 1}: the amps partly cancel here; level boost capped at "
+                      f"{20 * math.log10(cap):+.1f} dB (would be {20 * math.log10(g):+.1f} dB).", flush=True)
+                g = cap
         else:
             g = band_gains[b]
         gains.append(g)

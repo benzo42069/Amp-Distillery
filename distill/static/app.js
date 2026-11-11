@@ -513,7 +513,7 @@ function renderDetail(d, keepBlender) {
 
   const head = el("div", { class: "rd-head" },
     el("div", {}, el("h3", {}, s.name),
-      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${studentName(recipe.student)} · ${labels.join(", ")}${(recipe.teachers || []).some((t) => t.band_weights) ? " · by tone band" : ""}`)));
+      el("div", { class: "meta" }, `${recipe.mode === "morph" ? "Morph" : "Mix"} · ${studentName(recipe.student)} · ${labels.join(", ")}${recipe.mode !== "morph" && (recipe.teachers || []).some((t) => t.band_weights) ? " · by tone band" : ""}`)));
   const btns = el("div", { class: "acts" });
   btns.append(el("button", { type: "button", class: "ghost accent", onclick: () => openMonitor(s.name) }, icon("monitor"), "Open monitor", icon("external")));
   if (s.live && p.phase === "training" && !s.stop_requested) {

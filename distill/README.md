@@ -161,7 +161,7 @@ Per teacher, besides `path`, `label` and `weight`:
 | Key | Default | Meaning |
 |---|---|---|
 | `drive_db` | 0 | Push this amp harder (positive) or back it off (negative) before mixing, like its input knob. Up to ±24 dB. |
-| `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High (the dashboard's *Tone bands* sliders). Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. |
+| `band_weights` | none | Mix runs: this amp's share of each tone band, e.g. `[100, 0, 50]` for Low / Mid / High (the dashboard's *Tone bands* sliders). Each band is shared out across the amps, and each band keeps the level of the amps in it. An amp without `band_weights` uses its `weight` in every band, on the same scale. An amp with `band_weights` gets their average as its `weight`. Not allowed in Morph runs. A band's level boost is capped at +3 dB above what the same amps would need if they were uncorrelated in that band, so amps that partly cancel there don't tilt the tone. |
 
 ## Model sizes
 
