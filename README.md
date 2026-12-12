@@ -15,8 +15,8 @@ it also runs entirely on your own machine.
 | [`distill/`](distill/README.md) | The blending engine: teacher rendering, student training, export to `.nam`, the local dashboard and 3D training monitor, and the GPU worker for the hosted service. |
 | [`server/`](server/README.md) | The hosted web service: a FastAPI app with Supabase sign-in, Postgres and storage, a credit ledger, Lemon Squeezy payments, and a dispatcher that sends runs to RunPod Serverless GPUs. |
 | [`supabase/migrations/`](supabase/migrations) | The database schema, applied in name order. |
-| [`qualification/runner/`](qualification/runner) | Rust CLI that renders NAM models (the teachers) bit-for-bit against NAM Core. |
-| [`qualification/pinned-core/`](qualification/pinned-core) | `nam-rs`, the Rust NAM inference library the runner uses (MIT, see its `LICENSE` and `NOTICE`). |
+| [`qualification/runner/`](qualification/runner) | Rust CLI that renders NAM models (the teachers), matching the reference NAM implementation within 1e-5 (`qualification/pinned-core/tests/parity.rs`). |
+| [`qualification/pinned-core/`](qualification/pinned-core) | `nam-rs`, the Rust NAM inference library the runner uses (MIT, see its `LICENSE` and `NOTICE`; local changes in `PATCH.md`). |
 | [`docs/codebase-map.md`](docs/codebase-map.md) | A hop-by-hop map of the code, for contributors. |
 | `Dockerfile` | The GPU worker image (CUDA PyTorch + the Rust renderer + `distill/`). |
 
@@ -47,9 +47,12 @@ instead of on RunPod. With no `SUPABASE_URL` set it signs you in as `dev@localho
 
 ```sh
 uv venv -p 3.12 .venv
-uv pip install --python .venv/bin/python -r server/requirements-dev.txt
+uv pip install --python .venv/bin/python -r server/requirements-dev.txt -r distill/requirements.txt
 .venv/bin/python -m server.dev --port 8781
 ```
+
+Training runs need Rust and the sweep in `distill/signals`, or an uploaded DI chosen as the
+training signal.
 
 Setting up a real deployment (Supabase, Lemon Squeezy, RunPod, Cloudflare) is covered in
 [`server/README.md`](server/README.md), [`server/LAUNCH.md`](server/LAUNCH.md) and
@@ -74,6 +77,19 @@ validation checks only). Like the hosted worker, it needs the training sweep in 
 - **Audio.** The training sweep, the listening clips and the stock cab IRs used by the hosted
   service are not redistributed here. See [`distill/signals/README.md`](distill/signals/README.md)
   and [`distill/cabs/README.md`](distill/cabs/README.md).
+
+## Roadmap
+
+Where the project is heading. Issues and pull requests on any of these are welcome.
+
+- **Neural modeling beyond amps.** Bring the same distillation to nonlinear effects: overdrive,
+  fuzz, distortion, compressors and preamps, so you can blend and distill pedal captures the way
+  you blend amps today.
+- **Pedals and full rigs.** Blend whole signal chains (pedal into amp into cab) and distill each
+  into a single model you can load anywhere NAM runs.
+- **CI and automated review.** Add continuous integration for the Python and Rust test suites,
+  and use Codex for pull-request review and maintainer automation, so outside contributions get
+  fast, consistent feedback.
 
 ## Contributing and security
 

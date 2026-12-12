@@ -1,7 +1,6 @@
 # Codebase map: The Amp Distillery
 
-Read on 2026-11-07 from branch `polish-2026-11-07` (base `e5db8e8`, plus the commits that keep
-previews playing and end leftover renderers).
+Written in November 2026 and updated since.
 Line numbers are for the working copy as read, so grep before editing. Items marked (unverified)
 were read from source or docs but not run.
 

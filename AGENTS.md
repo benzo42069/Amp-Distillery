@@ -9,3 +9,5 @@
   (`server/config.py`).
 - Database changes are new files in `supabase/migrations/`; never edit an existing migration.
 - Page scripts must stay external files: the CSP is `script-src 'self'` (codebase map, gotchas).
+- Where the project is going (effects beyond amps, pedal-to-cab chains, CI with automated
+  review): see *Roadmap* in `README.md`. Keep changes compatible with that direction.

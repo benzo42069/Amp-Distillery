@@ -9,8 +9,8 @@ It includes third-party software under its own license:
   logic from neural-amp-modeler and NeuralAmpModelerCore (MIT, Copyright (c) 2019-2025 Steven
   Atkinson) and NeuralAudio (MIT, Copyright (c) Mike Oliphant). See
   qualification/pinned-core/LICENSE and qualification/pinned-core/NOTICE.
-- Test fixtures in qualification/*/tests/fixtures taken from NeuralAmpModelerCore's
-  example_models (MIT); see qualification/pinned-core/tests/fixtures/README.md.
+- Some test fixtures in qualification/*/tests/fixtures are taken from NeuralAmpModelerCore's
+  example_models (MIT); the rest are generated. See qualification/pinned-core/tests/fixtures/README.md.
 - three.js 0.170.0 (distill/static/vendor/three.module.min.js), MIT License, Copyright 2010-2024
   Three.js Authors. See distill/static/vendor/THREE-LICENSE.txt.
 - supabase-js 2.45.4 (distill/static/vendor/supabase-2.45.4.min.js), MIT License, Copyright (c)

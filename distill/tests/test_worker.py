@@ -1,6 +1,6 @@
 """End-to-end test of the hosted worker against a fake API, on this machine.
 
-    python -m distill.tests.test_worker                       # the first .nam files in ~/NAM (DISTILL_TEACHERS)
+    python -m distill.tests.test_worker                       # the first two .nam files in ~/NAM (DISTILL_TEACHERS)
     python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500
     python -m distill.tests.test_worker --quick               # checks only, no training
 
@@ -141,7 +141,8 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
     api.add_file("d1", junk)
     from distill import train as TR
     clips = TR.listen_clips(dict(_dir=str(out.parent), listen=[dict(path="/no/such.wav"), dict(file="x")]))
-    check([c["name"] for c in clips] == [n for _, n in TR.LISTEN_CLIPS], "missing local listening DIs are skipped")
+    present = [n for f, n in TR.LISTEN_CLIPS if (TR.LISTEN_DIR / f).is_file()]  # the clips are optional
+    check([c["name"] for c in clips] == present, "missing local listening DIs are skipped")
     # d0 is also the scoring DI: it renders beside the capture signal, and its listening clip
     # reuses that render instead of rendering again after training.
     r = job(api, "full", dict(_request("e2e mix", teachers, steps), validation_input="d0",
@@ -155,7 +156,7 @@ def test_full(api: FakeApi, teachers: list[Path], steps: int, out: Path):
         check(f in run["uploaded"], f"{f} uploaded")
     listen = json.loads((out / "full" / "report.json").read_text()).get("listen") or []
     names = [c["name"] for c in listen]
-    check(names == ["My DI", "Guitar 1", "Guitar 2", "Bass guitar 1", "Bass guitar 2"],
+    check(names == ["My DI", *present],
           f"listening clips are the user's DI, then the built-in ones: {names}")
     from distill.audio import read_wav
     clip, _ = read_wav(out / "full" / listen[0]["tones"][0]["teacher"])
@@ -204,7 +205,7 @@ def main():
     ap.add_argument("--quick", action="store_true", help="validation and rejections only")
     ap.add_argument("--keep", action="store_true", help="keep the temp folder")
     a = ap.parse_args()
-    teachers = a.teachers or sorted(DEFAULT_TEACHERS.rglob("*.nam"))
+    teachers = a.teachers or sorted(DEFAULT_TEACHERS.rglob("*.nam"))[:2]
     if not teachers:
         raise SystemExit(f"No teachers: pass --teachers or put .nam files in {DEFAULT_TEACHERS}")
     sweep = W.HERE / "signals" / "T3K-sweep-v3.wav"
