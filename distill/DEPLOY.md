@@ -2,12 +2,10 @@
 
 The worker image is PyTorch with CUDA 12.8, plus the prebuilt Rust renderer and the
 `distill/` package. It contains no teacher models: `.dockerignore` lets in only `distill/`
-and the renderer source, and the build workflow fails if any `.nam` file is in the image.
+and the renderer source, and `.gitignore` keeps `.nam` files out of the repo (only small test
+fixtures are allowed).
 
 - **Build:** `docker build -t distill-worker .` from the repo root.
-- **Published image:** every push that touches Distill or the renderer runs
-  `.github/workflows/worker-image.yml`, which pushes `ghcr.io/benzo42069/distill-worker:<branch>`.
-  This needs GitHub Actions to be enabled.
 - **Serverless:** RunPod can build the endpoint image itself from this repo's Dockerfile
   (its GitHub integration), with no Actions and no registry. The amp packs stay out of the image
   either way, but RunPod's builder downloads the whole repo to build it. See *Serverless worker*
@@ -19,16 +17,15 @@ and the renderer source, and the build workflow fails if any `.nam` file is in t
 
 The setup script needs no container registry and no GitHub Actions.
 
-1. **Make a read-only GitHub token.** On GitHub go to *Settings → Developer settings →
-   Fine-grained tokens*. Give it access to this repo only, with **Contents: read**.
+1. **Private fork only: make a read-only GitHub token.** On GitHub go to *Settings → Developer
+   settings → Fine-grained tokens*. Give it access to that repo only, with **Contents: read**, and
+   see the script's header for the two extra variables.
 2. **Start a Pod.** In RunPod use *Pods → Deploy*. Pick an **RTX A4000** or **RTX 4000 Ada**,
    on-demand, with the **RunPod PyTorch** template.
 3. **Run the script.** Choose *Connect → Web terminal* and paste:
 
    ```
-   export GITHUB_TOKEN=github_pat_...
-   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
+   curl -fsSL https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
      | bash -s -- --parallel 1 2 4
    ```
 
@@ -63,9 +60,8 @@ The setup script needs no container registry and no GitHub Actions.
 
 4. **Stop the Pod** when the table is in. It bills until you stop it.
 
-The published image can also be used directly (*Edit template → Container image*
-`ghcr.io/benzo42069/distill-worker:<branch>`, with a `read:packages` token as the registry
-credential). That needs the GitHub Actions workflow to have run.
+An image you built and pushed to a registry yourself can also be used directly (*Edit template →
+Container image*).
 
 ## Compare with the Mac (CUDA parity)
 

@@ -168,7 +168,7 @@ is a later addition; at launch the user just resubmits for free.
 - **Deploy order for the A2 sizes:** a worker image from before them doesn't refuse `a2`. Its
   `validate.py` swaps an unknown size for Standard, so it would train an A2 run as Standard and
   time it as one. RunPod moves workers to a new build gradually, and the API deploy is a separate
-  step, so follow the order in `docs/operations.md` §2: the worker build active and old workers
+  step, so deploy in this order: the worker build active and old workers
   gone first, then the API. As a backstop, the API refuses to deliver
   a model whose `report.json` names a different size than the run ordered (`_wrong_size` in
   `server/runs.py`); that run fails and its credits are returned.

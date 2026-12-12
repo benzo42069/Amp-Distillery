@@ -1,10 +1,89 @@
-# amp-distillery
+# The Amp Distillery
 
-**Start here:** double-click `Distill Dashboard.command` to open **The Amp Distillery**, which blends
-NAM models into one new model. See [`distill/README.md`](distill/README.md).
+Blend several [Neural Amp Modeler](https://www.neuralampmodeler.com) (`.nam`) captures into
+**one new model**. Pick your amps, give each a share (or a share of the lows, mids and highs), and
+a small student network learns to play the blend. The output is an ordinary `.nam` file that
+loads in the standard NAM plugin, as a single A1 model or NAM's A2 plugin layout.
 
-Teacher models are not kept in this repo. Put your `.nam` files in `~/NAM` (one folder per
-pack), or point `DISTILL_TEACHERS` at another folder.
+This is the source of the hosted service at [ampdistillery.com](https://ampdistillery.com), and
+it also runs entirely on your own machine.
 
-- `distill/`: the blending pipeline and dashboard.
-- `gain/`, `qualification/`, `triage/`: earlier research records, kept for reference.
+## What's here
+
+| Path | What it is |
+|---|---|
+| [`distill/`](distill/README.md) | The blending engine: teacher rendering, student training, export to `.nam`, the local dashboard and 3D training monitor, and the GPU worker for the hosted service. |
+| [`server/`](server/README.md) | The hosted web service: a FastAPI app with Supabase sign-in, Postgres and storage, a credit ledger, Lemon Squeezy payments, and a dispatcher that sends runs to RunPod Serverless GPUs. |
+| [`supabase/migrations/`](supabase/migrations) | The database schema, applied in name order. |
+| [`qualification/runner/`](qualification/runner) | Rust CLI that renders NAM models (the teachers) bit-for-bit against NAM Core. |
+| [`qualification/pinned-core/`](qualification/pinned-core) | `nam-rs`, the Rust NAM inference library the runner uses (MIT, see its `LICENSE` and `NOTICE`). |
+| [`docs/codebase-map.md`](docs/codebase-map.md) | A hop-by-hop map of the code, for contributors. |
+| `Dockerfile` | The GPU worker image (CUDA PyTorch + the Rust renderer + `distill/`). |
+
+## Quick start (local, no accounts)
+
+You need Python 3.12 and Rust (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`).
+
+1. Put your `.nam` captures in `~/NAM`, one folder per pack, or point `DISTILL_TEACHERS` at another folder.
+2. Add a training signal: see [`distill/signals/README.md`](distill/signals/README.md).
+3. Start the dashboard:
+
+   ```sh
+   python3 -m venv .venv && .venv/bin/pip install -r distill/requirements.txt
+   .venv/bin/python -m distill dashboard      # http://127.0.0.1:8770
+   ```
+
+   On macOS you can instead double-click `Distill Dashboard.command`.
+
+The command line (`python -m distill train`, `export`, `bench`, ...) and every recipe setting are
+documented in [`distill/README.md`](distill/README.md).
+
+## Running the hosted stack locally
+
+`server/dev.py` runs the whole site on your machine with no cloud accounts: an embedded
+Postgres (`pgserver`) with the schema, local file storage, and the GPU worker run in-process
+instead of on RunPod. Sign-in still needs a Supabase project (`SUPABASE_URL`,
+`SUPABASE_ANON_KEY`); without one the pages load but sign-in says it isn't set up.
+
+```sh
+uv venv -p 3.12 .venv
+uv pip install --python .venv/bin/python -r server/requirements-dev.txt
+.venv/bin/python -m server.dev --port 8781
+```
+
+Setting up a real deployment (Supabase, Lemon Squeezy, RunPod, Cloudflare) is covered in
+[`server/README.md`](server/README.md), [`server/LAUNCH.md`](server/LAUNCH.md) and
+[`distill/DEPLOY.md`](distill/DEPLOY.md). All secrets come from environment variables
+(`server/config.py` lists every setting); none belong in the repo.
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q server/tests distill/tests/test_listening.py distill/tests/test_dashboard_files.py
+```
+
+The server tests start a throwaway local Postgres. When you change worker or training code, also
+run the end-to-end worker test, which trains locally against a fake API:
+`.venv/bin/python -m distill.tests.test_worker --teachers a.nam b.nam` (`--quick` for the checks
+only; a full run also needs the training signal).
+
+## Not included
+
+- **Amp captures.** No `.nam` captures are in the repo except small synthetic or MIT-licensed
+  test fixtures. Only blend captures you own or have the rights to use.
+- **Audio.** The training sweep, the listening clips and the stock cab IRs used by the hosted
+  service are not redistributed here. See [`distill/signals/README.md`](distill/signals/README.md)
+  and [`distill/cabs/README.md`](distill/cabs/README.md).
+
+## Contributing and security
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Please report security problems privately as described
+in [`SECURITY.md`](SECURITY.md), not in public issues.
+
+## License
+
+Apache License 2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Bundled third-party code
+keeps its own license (listed in `NOTICE`). The license does not grant rights to the
+"The Amp Distillery" and "Abyssal Audio" names or logos; if you run your own copy of the
+service, please use your own name, branding and legal pages (`server/web/terms.html`,
+`privacy.html`, `refunds.html`).

@@ -75,12 +75,9 @@ Skipped: `.venv/`, `runs/` (gitignored outputs, including `runs/_server-dev`), `
 
 ```
 .                               repo root
-├── .claude/                    local Claude Code config (launch.json); not product code
-├── .github/workflows/          worker-image.yml: builds and pushes the GPU worker image (the only workflow)
 ├── .dockerignore               allowlist for the worker image: distill/ and the renderer source only
 ├── Dockerfile                  worker image: CUDA PyTorch base, builds the Rust renderer, CMD = worker
 ├── Distill Dashboard.command   macOS double-click launcher for the local dashboard
-├── HANDOFF.md                  an old session handoff; stale (section 9)
 ├── README.md                   front page; points at distill/README.md
 ├── distill/                    training pipeline, local dashboard, hosted worker, shared web UI
 │   ├── __main__.py             `python -m distill`: dashboard, list, train, export, bench, worker
@@ -100,8 +97,8 @@ Skipped: `.venv/`, `runs/` (gitignored outputs, including `runs/_server-dev`), `
 │   ├── DEPLOY.md               running the worker on RunPod; the protocol table
 │   ├── HOSTING_PLAN.md         the hosted-product plan
 │   ├── README.md               using the local dashboard
-│   ├── cabs/                   two stock speaker-cab IRs (WAV)
-│   ├── signals/                the bundled DI sweep and listening clips
+│   ├── cabs/                   optional stock speaker-cab IRs (WAV; not in the repo, see its README)
+│   ├── signals/                the training sweep and listening clips (not in the repo, see its README)
 │   ├── examples/               example recipe JSON
 │   ├── static/                 shared web UI: app.js, monitor.js, index.html, monitor.html, styles.css, vendor/
 │   ├── tests/                  test_worker.py (end to end), fake_api.py (stand-in API)
@@ -115,10 +112,10 @@ Skipped: `.venv/`, `runs/` (gitignored outputs, including `runs/_server-dev`), `
 │   ├── requirements.in / .txt  pinned API dependencies (.txt compiled from .in)
 │   └── requirements-dev.txt    adds pgserver and pytest
 ├── supabase/migrations/        9 SQL files, applied in name order (section 5)
-├── qualification/              Rust NAM renderer (runner/, pinned-core/) and its qualification records
-├── gain/                       research experiments and evidence (INDEX.md, per-experiment folders)
-├── triage/                     NAM corpus triage: inventories, source excerpts, handoffs, tests
-└── docs/                       this file
+├── qualification/              Rust NAM renderer: runner/ (the CLI) and pinned-core/ (nam-rs, MIT)
+├── docs/                       this file
+├── LICENSE, NOTICE             Apache-2.0; third-party notices
+└── CONTRIBUTING.md, SECURITY.md
 ```
 
 ## 3. Key modules
@@ -377,13 +374,11 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
   folder `~/Documents/NAM EXAMPLES`, `:28`), `--steps 500`, `--stop-at 200`, `--quick` (checks only), `--keep`.
   It uses `fake_api.py` (`FakeApi`, `:15`) as both API and storage. It needs the Rust renderer, which
   `teachers.ensure_runner` (`teachers.py:42`) builds on first use.
-- **Other checks**: `triage/tests/test_qualify.py` exists, and `gain/INDEX.md` names a checker entry point. Neither
-  was run for this map (unverified).
-- **CI**: only `.github/workflows/worker-image.yml`, which builds the image. No CI job runs the tests.
+- **CI**: none. Run the tests locally before sending a change.
 
 ## 8. Deploy
 
-**API host**: an AWS EC2 instance behind a Cloudflare Tunnel. The IDs, deploy steps and host layout are in `docs/operations.md`.
+**API host**: the hosted service runs it on a small Linux VM behind a Cloudflare Tunnel (no inbound ports).
 - One process: `uvicorn server.app:app --port 8780` (`app.py:3`). With `BACKGROUND_LOOPS=1` the dispatcher and
   watchdog run in that process, so run only one such process (`server/README.md:93`).
 - Secrets live only in the host's secret store, never in the repo, the browser or the worker image
@@ -397,16 +392,14 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
   `client_ip` trusts `CF-Connecting-IP` (`server/LAUNCH.md:30-36`).
 - Dependencies: `server/requirements.txt` is compiled from `requirements.in`, with the command in its header.
 - Launch checklist: `server/LAUNCH.md`, sections 1 to 4. It was written before launch (it still says the host is
-  to be chosen); for the live setup, `docs/operations.md` wins.
+  to be chosen).
 
-**RunPod worker** (`distill/DEPLOY.md`, `Dockerfile`, `.github/workflows/worker-image.yml`).
+**RunPod worker** (`distill/DEPLOY.md`, `Dockerfile`).
 - `Dockerfile`: pinned PyTorch 2.7.1 CUDA 12.8 base (digest pinned, line 11). It builds the renderer with
   `cargo build --release --locked` (lines 14-24), installs `distill/worker-requirements.txt` and runs `pip check`
   (lines 29-30), copies `distill/` only (line 36), and sets `CMD ["python", "-m", "distill", "worker"]` (line 38).
-- **Live setup:** RunPod builds the image from this repo's Dockerfile through its GitHub integration, from `main`
-  (`docs/operations.md` §1). The GHCR workflow `.github/workflows/worker-image.yml` is disabled in GitHub
-  (state `disabled_manually`); it is kept only as a fallback.
-- Endpoint as first planned (`distill/DEPLOY.md:143-144`; the live GPU list is in `docs/operations.md`): 16 GB GPU, execution timeout at least 65 minutes (live: 12,000 s), one job
+- RunPod can build the image straight from the repo's Dockerfile through its GitHub integration.
+- Endpoint as first planned (`distill/DEPLOY.md:143-144`): 16 GB GPU, execution timeout at least 65 minutes (live: 12,000 s), one job
   per worker, `DISTILL_API_URL` set. On the API side, `MAX_IN_FLIGHT` must not be above the endpoint's max workers (both 10 now),
   and `RUNPOD_TIMEOUT_S` must be at or below the endpoint timeout (`server/LAUNCH.md:22-26`, `config.py:65`).
 - Sizing check: the largest default run (30,000 steps, 8 models) has a time limit of about 2,000 s by
@@ -421,34 +414,32 @@ Verified from source unless marked otherwise.
 1. **Train runs in its own process group.** `distill/worker.py` starts it with `start_new_session=True` and
    `_kill_group` SIGKILLs the group afterwards, so teacher renderers never outlive a crashed or timed-out run.
 2. **Progress cadence.** The worker posts progress every 1 s (`PROGRESS_EVERY`, `worker.py:50`); `distill/DEPLOY.md` says the same.
-3. **`HANDOFF.md` is stale.** It gives `main` at `71ac8b7` (HEAD here is `e5db8e8`) and says `.venv` runs Python
-   3.9.6 (line 48); `.venv/bin/python` is 3.12.15 now.
-4. **Morph export is effectively unreachable on hosted.** `app.js:317` always sends `mode: "mix"`, so the morph
+3. **Morph export is effectively unreachable on hosted.** `app.js:317` always sends `mode: "mix"`, so the morph
    blender (`app.js:530`) does not show for new hosted runs. A morph run queued through the raw API would show an
    Export button that posts to `/api/export` (`app.js:866`), which always returns 400 (`routes_runs.py:310-312`).
    Read from code; not checked in a browser (unverified).
-5. **CSP forbids inline scripts.** `content_security_policy` (`routes_ops.py:60`) sets `script-src 'self'`. Pages
+4. **CSP forbids inline scripts.** `content_security_policy` (`routes_ops.py:60`) sets `script-src 'self'`. Pages
    avoid inline script by using `hosted-boot.js` and by the injected `<link>` and `<script src>` (`routes_runs.py:52-53`).
    An inline `<script>` added to `index.html`, `monitor.html` or `server/web/*.html` would break silently. None exist today (grep).
-6. **Page injection depends on exact markers.** `_page` (`routes_runs.py:60-63`) finds `<script src="/static/app.js">`
+5. **Page injection depends on exact markers.** `_page` (`routes_runs.py:60-63`) finds `<script src="/static/app.js">`
    and `<script type="module" src="/static/monitor.js">` by exact text (`:399-400`). If those tags change, `/app` or
    `/monitor` fails with a ValueError. They match today (`index.html:113`, `monitor.html:218`).
-7. **Rate limits and the free-grant network brake are per process.** Both are in memory (`ratelimit.py:39`,
+6. **Rate limits and the free-grant network brake are per process.** Both are in memory (`ratelimit.py:39`,
    `credits.py:23`) and reset on restart. Several API processes each count separately (`server/LAUNCH.md:95-96`).
-8. **The dispatcher lives in the web process.** `Loops` (`routes_runs.py:437`) runs dispatch, the watchdog and the
+7. **The dispatcher lives in the web process.** `Loops` (`routes_runs.py:437`) runs dispatch, the watchdog and the
    sweeps. If the process stalls, nothing dispatches. `/healthz` shows the heartbeat (`ops.py:223-243`).
-9. **Duplicate redaction.** `runs.redact` (`runs.py:332`) and `worker.redact` (`worker.py:274`) use slightly different
+8. **Duplicate redaction.** `runs.redact` (`runs.py:332`) and `worker.redact` (`worker.py:274`) use slightly different
    regexes (`runs.py:46` also excludes backslashes). Keep them in step.
-10. **A late `/worker/done` is refused.** Once the watchdog has failed or finished a run, its worker posts get 403
+9. **A late `/worker/done` is refused.** Once the watchdog has failed or finished a run, its worker posts get 403
     from `worker_run` (`runs.py:426-435`, `routes_runs.py:335-339`). That is the intended guard against double
     settlement, but worker logs will show it.
-11. **Only two run lengths are accepted by default.** `STEP_CHOICES` defaults to `12000,30000` (`config.py:61`) and
+10. **Only two run lengths are accepted by default.** `STEP_CHOICES` defaults to `12000,30000` (`config.py:61`) and
     `submit` rejects other lengths (`runs.py:109-111`). Tests set it empty.
-12. **Tests are manual.** The server tests need a local Postgres started by `pgserver` (`harness.py:43-44`), and
-    no CI job runs them. The only workflow builds the image.
-13. **Cab uploads share the teacher and DI machinery.** They are `uploads` rows with `kind='cab'`, counted in the same
+11. **Tests are manual.** The server tests need a local Postgres started by `pgserver` (`harness.py:43-44`), and
+    no CI job runs them.
+12. **Cab uploads share the teacher and DI machinery.** They are `uploads` rows with `kind='cab'`, counted in the same
     quota. Limits are 4 MB and 3 seconds (`validate.py:36-37`, `check_cab` `:228`).
 
 Not checked: the RunPod SDK's own environment variables (unverified); a live Supabase call through
-`SupabaseStorage.upload_url` and `download_url` (both exist, `storage.py:73`, `:82`; unverified); and the code
-in `triage/`, `gain/` and `qualification/`, which I surveyed by file name only.
+`SupabaseStorage.upload_url` and `download_url` (both exist, `storage.py:73`, `:82`; unverified); and the Rust code
+in `qualification/`, which I surveyed by file name only.

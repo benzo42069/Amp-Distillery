@@ -11,6 +11,7 @@ import numpy as np
 import psycopg
 import pytest
 
+from distill import validate as V
 from distill.audio import write_wav
 from server import credits as C
 from server import routes_runs
@@ -163,7 +164,8 @@ def test_quota_and_delete(client, user, dburi, monkeypatch):
 def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path):
     _, h = user
     stock = client.get("/api/cabs", headers=h).json()["stock"]
-    assert [c["name"] for c in stock] == ["Mesa 4x12 V30", "Ampeg SVT 8x10 (bass)"]
+    # Only the stock IRs present in distill/cabs are offered (the source repo ships none).
+    assert [c["name"] for c in stock] == [n for _, n in V.STOCK_CABS]
     # The stock cabs play for signed-in users only; they aren't public files.
     assert all(client.get(c["url"], headers=h).status_code == 200 for c in stock)
     assert all(client.get(c["url"]).status_code == 401 for c in stock)

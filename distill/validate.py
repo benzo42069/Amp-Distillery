@@ -41,8 +41,12 @@ MAX_CAB_BYTES = 4 * 1024 * 1024  # a cab impulse response: a short WAV, played i
 MAX_CAB_SECONDS = 3
 # Speaker cabs every signed-in user can play previews through, as (file, name). They live in
 # distill/cabs, outside the public static files: they are served only to play, never to download.
+# The IR files are not part of the source repository (see distill/cabs/README.md); only the ones
+# present are offered.
 STOCK_CAB_DIR = Path(__file__).resolve().parent / "cabs"
-STOCK_CABS = (("mesa-v30-4x12.wav", "Mesa 4x12 V30"), ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))
+STOCK_CABS = tuple((f, n) for f, n in (("mesa-v30-4x12.wav", "Mesa 4x12 V30"),
+                                       ("ampeg-svt-8x10.wav", "Ampeg SVT 8x10 (bass)"))
+                   if (STOCK_CAB_DIR / f).is_file())
 
 
 def build_recipe(body: dict, teacher_path: Callable[[dict], str],

@@ -5,7 +5,7 @@ same app.js and monitor.js run here with a few HOSTED-only changes:
 
   GET  /api/library                 the user's uploaded models, as dashboard library rows
   GET  /api/library-folder          {folder: ""} (there is no folder on the hosted site)
-  GET  /api/signals                 the bundled sweep and the user's uploaded DIs
+  GET  /api/signals                 the default sweep and the user's uploaded DIs
   GET  /api/uploads                 every upload, both kinds
   POST /api/uploads                 multipart: file, kind=teacher|di
   DELETE /api/uploads/{id}

@@ -1,0 +1,21 @@
+The Amp Distillery
+Copyright 2026 Abyssal Audio LLC
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party software under its own license:
+
+- nam-rs (qualification/pinned-core), MIT License, Copyright (c) 2026 Leigh. It ports inference
+  logic from neural-amp-modeler and NeuralAmpModelerCore (MIT, Copyright (c) 2019-2025 Steven
+  Atkinson) and NeuralAudio (MIT, Copyright (c) Mike Oliphant). See
+  qualification/pinned-core/LICENSE and qualification/pinned-core/NOTICE.
+- Test fixtures in qualification/*/tests/fixtures taken from NeuralAmpModelerCore's
+  example_models (MIT); see qualification/pinned-core/tests/fixtures/README.md.
+- three.js 0.170.0 (distill/static/vendor/three.module.min.js), MIT License, Copyright 2010-2024
+  Three.js Authors. See distill/static/vendor/THREE-LICENSE.txt.
+- supabase-js 2.45.4 (distill/static/vendor/supabase-2.45.4.min.js), MIT License, Copyright (c)
+  Supabase.
+- Geist and Geist Mono fonts (distill/static/fonts), SIL Open Font License 1.1. See
+  distill/static/fonts/Geist-OFL.txt.
+- Cinzel font (distill/static/fonts), SIL Open Font License 1.1. See
+  distill/static/fonts/Cinzel-OFL.txt.

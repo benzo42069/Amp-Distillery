@@ -4,29 +4,29 @@
 # Use the "RunPod PyTorch" template (it already has PyTorch with CUDA). In the Pod's web
 # terminal:
 #
-#   export GITHUB_TOKEN=github_pat_...      # read-only token for this repo
-#   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-#     https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
+#   curl -fsSL https://raw.githubusercontent.com/benzo42069/amp-distillery/main/distill/pod-setup.sh \
 #     | bash -s -- --parallel 1 2 4
+#
+# For a private fork, export GITHUB_TOKEN (a read-only token for the fork) and REPO=<owner>/<repo>
+# first, and add -H "Authorization: Bearer $GITHUB_TOKEN" to the curl.
 #
 # Anything after "bash -s --" is passed to the benchmark (here: also test 1, 2 and 4 runs at once).
 # It downloads only distill/ and the renderer source (a sparse, blob-filtered clone), so
 # none of the repo's amp packs or .nam files reach the Pod.
 set -euo pipefail
-: "${GITHUB_TOKEN:?set GITHUB_TOKEN to a read-only GitHub token first}"
 REPO="${REPO:-benzo42069/amp-distillery}"
 BRANCH="${BRANCH:-main}"
 DIR="${DIR:-/workspace/distill-src}"
 
 if [ ! -d "$DIR/.git" ]; then
   git clone --filter=blob:none --no-checkout --depth 1 --branch "$BRANCH" \
-    "${CLONE_URL:-https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git}" "$DIR"
+    "${CLONE_URL:-https://${GITHUB_TOKEN:+x-access-token:${GITHUB_TOKEN}@}github.com/${REPO}.git}" "$DIR"
   # The renderer's test folders hold small NAM test fixtures; they aren't needed to build.
   git -C "$DIR" sparse-checkout set --no-cone /distill/ /qualification/runner/ /qualification/pinned-core/ \
     '!/qualification/runner/tests/' '!/qualification/pinned-core/tests/'
   git -C "$DIR" checkout "$BRANCH"
 fi
-# Forget the token now that the code is here.
+# Forget the token (if any) now that the code is here.
 git -C "$DIR" remote set-url origin "https://github.com/${REPO}.git"
 
 n=$(find "$DIR" -name '*.nam' -not -path '*/.git/*' | wc -l)

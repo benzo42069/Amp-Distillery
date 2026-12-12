@@ -1,52 +1,17 @@
+**/__pycache__/
+*.pyc
+.DS_Store
+
+# Rust build output
 qualification/runner/target/
 qualification/pinned-core/target/
-**/__pycache__/
-qualification/corpus-runs/
-qualification/history/corpus-runs-v1/
-qualification/pilot/gain-*/
-qualification/pilot/inputs/
-qualification/pilot/audition/
-qualification/pilot/history-effects/*-w*/
-qualification/pilot/history-effects/input-*.f32
-qualification/extended/*-w*/
-qualification/diagnostics/*.f32
-qualification/reference-runner
-qualification/reference-scalar-diagnostic
-qualification/evidence_sha256.json
-qualification/bin/
-qualification/final_repository_state.json
-qualification/review/reruns/
-qualification/review/pilot-reruns/
-qualification/review/history-contrast/
-qualification/review/history-zero-prefix.f32
-qualification/review/v2-reruns/
-qualification/review/v2-history-reruns/
-qualification/parity-investigation/*/build/*.o
-qualification/parity-investigation/*/build/*-reference
-qualification/parity-investigation/*/baseline/
-qualification/parity-investigation/*/reference/Dependencies/
-qualification/parity-investigation/*/models/
-qualification/parity-investigation/*/inputs/
-qualification/parity-investigation/*/renders/
-qualification/parity-investigation/*/preserved-baseline/
-qualification/parity-investigation/*/history/*/renders/
-qualification/parity-investigation/*/closure_identity.json
-qualification/parity-investigation/*/history/*/reference/
-qualification/parity-investigation/*/prior-checkpoint-correction/local-independent-review/fresh-renders/
-qualification/parity-investigation/*/prior-checkpoint-correction/local-independent-review/fresh-build/*-reference
-qualification/parity-investigation/*/prior-checkpoint-correction/local-independent-review/fresh-build/rust-target/
-qualification/parity-investigation/*/review/fresh-renders/
-qualification/parity-investigation/*/review/fresh-build/*-reference
-qualification/parity-investigation/*/review/**/fresh-renders/
-qualification/parity-investigation/*/review/**/fresh-build/*-reference
-
-gain/rust/target/
-gain/artifacts/
 
 # distill outputs and local environment
 runs/
 .venv/
 bench-output/
+.env
+.env.*
 
 # Teacher models live outside the repo (~/NAM, or DISTILL_TEACHERS), never in git.
 *.nam
@@ -56,5 +21,9 @@ bench-output/
 # The one synthetic (random-weight) A2 fixture; never a real capture.
 !distill/tests/fixtures/upstream_a2_random.nam
 
-.DS_Store
-.claude/worktrees/
+# Training/listening signals and stock cab IRs are added locally, not redistributed
+# (see distill/signals/README.md and distill/cabs/README.md).
+distill/signals/**/*.wav
+distill/cabs/*.wav
+
+.claude/

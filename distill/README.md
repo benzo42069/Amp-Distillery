@@ -7,8 +7,8 @@ student model** that produces the blended tone. The output is an ordinary `.nam`
 that loads in the normal NAM plugin. Choose an **A2 (plugins)** file, NAM's official A2
 release layout, or a single **A1** model for any player, pedals included (see *Model sizes*).
 
-This folder is independent of the older `gain/` research code. It reuses one piece from
-the repo: the Rust NAM renderer in `qualification/runner`, which runs the teacher models.
+It reuses one piece from the rest of the repo: the Rust NAM renderer in
+`qualification/runner`, which runs the teacher models.
 
 ## Two blend modes
 
@@ -34,8 +34,8 @@ The dashboard opens at `http://127.0.0.1:8770`, and only this Mac can reach it.
 - **Library:** the `.nam` files in `~/NAM`, one group per subfolder. Set `DISTILL_TEACHERS`
   to use another folder. Search them, then click to add them to a blend (up to 8 per blend).
 - **New blend:** set the percentages, choose a size (*Model sizes* below) and length, and press **Train**.
-  The dashboard trains Mix blends; Morph is available from the command line. The bundled TONE3000 sweep (`signals/T3K-sweep-v3.wav`) is the default
-  training signal. Under *Advanced* you can point it at your guitar DI for testing.
+  The dashboard trains Mix blends; Morph is available from the command line. The TONE3000 sweep (`signals/T3K-sweep-v3.wav`, not included in the repo: see
+  [`signals/README.md`](signals/README.md)) is the default training signal. Under *Advanced* you can point it at your guitar DI for testing.
 - **Tone bands** (two or more models): tick *Set each amp's share of the lows, mids and highs* to
   give each amp its own Low (under 300 Hz), Mid and High (over 2 kHz) sliders, e.g. one amp's
   lows with another's mids. The bands then decide the blend (`band_weights` below).
@@ -133,8 +133,8 @@ python -m distill dashboard        # same as the double-click launcher
 
 ## Inputs
 
-- **`input`: the training signal.** Defaults to the bundled TONE3000 sweep v3
-  (`signals/T3K-sweep-v3.wav`, 190 s, 48 kHz). The teachers were trained on that signal,
+- **`input`: the training signal.** Defaults to the TONE3000 sweep v3
+  (`signals/T3K-sweep-v3.wav`, 190 s, 48 kHz), which you add yourself (`signals/README.md`). The teachers were trained on that signal,
   so they are most accurate on it. 48 kHz is required; other rates are rejected rather
   than silently resampled.
 - **`validation_input` (optional): your guitar DI.** When it is set, the scores and
