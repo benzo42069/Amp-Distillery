@@ -42,8 +42,8 @@ documented in [`distill/README.md`](distill/README.md).
 
 `server/dev.py` runs the whole site on your machine with no cloud accounts: an embedded
 Postgres (`pgserver`) with the schema, local file storage, and the GPU worker run in-process
-instead of on RunPod. Sign-in still needs a Supabase project (`SUPABASE_URL`,
-`SUPABASE_ANON_KEY`); without one the pages load but sign-in says it isn't set up.
+instead of on RunPod. With no `SUPABASE_URL` set it signs you in as `dev@localhost`; set
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` to try real sign-in against a Supabase project.
 
 ```sh
 uv venv -p 3.12 .venv
@@ -64,8 +64,8 @@ Setting up a real deployment (Supabase, Lemon Squeezy, RunPod, Cloudflare) is co
 
 The server tests start a throwaway local Postgres. When you change worker or training code, also
 run the end-to-end worker test, which trains locally against a fake API:
-`.venv/bin/python -m distill.tests.test_worker --teachers a.nam b.nam` (`--quick` for the checks
-only; a full run also needs the training signal).
+`.venv/bin/python -m distill.tests.test_worker --teachers a.nam b.nam` (`--quick` for the
+validation checks only). Like the hosted worker, it needs the training sweep in `distill/signals`.
 
 ## Not included
 

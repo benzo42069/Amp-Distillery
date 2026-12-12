@@ -1,6 +1,6 @@
 """End-to-end test of the hosted worker against a fake API, on this machine.
 
-    python -m distill.tests.test_worker                       # uses ~/Documents/NAM EXAMPLES
+    python -m distill.tests.test_worker                       # the first .nam files in ~/NAM (DISTILL_TEACHERS)
     python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500
     python -m distill.tests.test_worker --quick               # checks only, no training
 
@@ -23,9 +23,8 @@ import numpy as np
 from .. import validate as V
 from .. import worker as W
 from ..audio import write_wav
+from ..teachers import LIBRARY as DEFAULT_TEACHERS  # ~/NAM, or DISTILL_TEACHERS
 from .fake_api import FakeApi
-
-DEFAULT_TEACHERS = Path.home() / "Documents" / "NAM EXAMPLES"
 
 
 def check(cond, msg):
@@ -205,9 +204,12 @@ def main():
     ap.add_argument("--quick", action="store_true", help="validation and rejections only")
     ap.add_argument("--keep", action="store_true", help="keep the temp folder")
     a = ap.parse_args()
-    teachers = a.teachers or sorted(DEFAULT_TEACHERS.glob("*.nam"))
+    teachers = a.teachers or sorted(DEFAULT_TEACHERS.rglob("*.nam"))
     if not teachers:
-        raise SystemExit("No teachers: pass --teachers or put .nam files in ~/Documents/NAM EXAMPLES")
+        raise SystemExit(f"No teachers: pass --teachers or put .nam files in {DEFAULT_TEACHERS}")
+    sweep = W.HERE / "signals" / "T3K-sweep-v3.wav"
+    if not sweep.is_file():  # the worker trains on the sweep in its image by default
+        raise SystemExit(f"Needs the training sweep at {sweep} (see distill/signals/README.md).")
     tmp = Path(tempfile.mkdtemp(prefix="distill-worker-test-"))
     os.environ.setdefault("DISTILL_SCRATCH", str(tmp / "scratch"))
     api = FakeApi(tmp / "storage")

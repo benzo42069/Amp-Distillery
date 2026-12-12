@@ -14,7 +14,8 @@ It includes third-party software under its own license:
 - three.js 0.170.0 (distill/static/vendor/three.module.min.js), MIT License, Copyright 2010-2024
   Three.js Authors. See distill/static/vendor/THREE-LICENSE.txt.
 - supabase-js 2.45.4 (distill/static/vendor/supabase-2.45.4.min.js), MIT License, Copyright (c)
-  Supabase.
+  2020 Supabase. See distill/static/vendor/SUPABASE-LICENSE.txt. The bundle includes its own
+  MIT-licensed dependencies (for example phoenix, Copyright (c) Chris McCord).
 - Geist and Geist Mono fonts (distill/static/fonts), SIL Open Font License 1.1. See
   distill/static/fonts/Geist-OFL.txt.
 - Cinzel font (distill/static/fonts), SIL Open Font License 1.1. See

@@ -1033,7 +1033,7 @@ async function boot() {
   renderBlend();
   try {
     const sig = await api("/api/signals");
-    $("#input").placeholder = sig.default.split("/").slice(-1)[0] + " (bundled)";
+    $("#input").placeholder = sig.default.split("/").slice(-1)[0] + " (default)";
   } catch {}
   S.library = await api("/api/library");
   S.libraryFolder = (await api("/api/library-folder")).folder;

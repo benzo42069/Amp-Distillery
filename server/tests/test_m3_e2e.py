@@ -3,7 +3,7 @@ HTTP, with the dispatcher and watchdog running. Takes a minute or two, so it run
 
     DISTILL_E2E=1 .venv/bin/python -m pytest server/tests/test_m3_e2e.py -s
 
-using the captures in ~/Documents/NAM EXAMPLES (or DISTILL_E2E_TEACHERS=a.nam,b.nam).
+using the first two captures in ~/NAM or DISTILL_TEACHERS (or DISTILL_E2E_TEACHERS=a.nam,b.nam).
 """
 import os
 import socket
@@ -16,6 +16,7 @@ import pytest
 import uvicorn
 
 from distill import validate as V
+from distill.teachers import LIBRARY
 from server.app import Services, create_app
 from server.auth import Verifier
 from server.config import Settings
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("DISTILL_E2E") != "1", reason="se
 
 def teachers() -> list[Path]:
     env = os.environ.get("DISTILL_E2E_TEACHERS")
-    found = [Path(p) for p in env.split(",")] if env else sorted((Path.home() / "Documents" / "NAM EXAMPLES").glob("*.nam"))
+    found = [Path(p) for p in env.split(",")] if env else sorted(LIBRARY.rglob("*.nam"))
     if len(found) < 2:
         pytest.skip("needs two .nam files")
     return found[:2]

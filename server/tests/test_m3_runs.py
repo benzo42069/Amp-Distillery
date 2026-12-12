@@ -161,11 +161,17 @@ def test_quota_and_delete(client, user, dburi, monkeypatch):
     assert used == sql(dburi, "select sum(size) from uploads where user_id = %s", (uid,))[0][0]
 
 
-def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path):
+def test_cab_irs_upload_list_and_play(client, user, make_user, tmp_path, monkeypatch):
     _, h = user
+    # The source repo ships no stock IRs (distill/cabs/README.md), so point the stock list at one
+    # made here.
+    stock_dir = tmp_path / "stock-cabs"
+    stock_dir.mkdir()
+    write_wav(stock_dir / "test-4x12.wav", (np.exp(-np.arange(4800) / 400)).astype(np.float32))
+    monkeypatch.setattr(V, "STOCK_CAB_DIR", stock_dir)
+    monkeypatch.setattr(V, "STOCK_CABS", (("test-4x12.wav", "Test 4x12"),))
     stock = client.get("/api/cabs", headers=h).json()["stock"]
-    # Only the stock IRs present in distill/cabs are offered (the source repo ships none).
-    assert [c["name"] for c in stock] == [n for _, n in V.STOCK_CABS]
+    assert [c["name"] for c in stock] == ["Test 4x12"]
     # The stock cabs play for signed-in users only; they aren't public files.
     assert all(client.get(c["url"], headers=h).status_code == 200 for c in stock)
     assert all(client.get(c["url"]).status_code == 401 for c in stock)

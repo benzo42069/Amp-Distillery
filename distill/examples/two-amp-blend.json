@@ -1,17 +1,17 @@
 {
   "name": "5150-6505-blend",
   "mode": "mix",
-  "validation_input": "~/Desktop/training-guitar.wav",
+  "validation_input": "~/my-guitar-di.wav",
   "student": "standard",
   "steps": 12000,
   "teachers": [
     {
-      "path": "5150 BLOCK LETTER/5150BL R GAIN #2.nam",
+      "path": "My Amps/5150 rhythm.nam",
       "weight": 0.6,
       "label": "5150"
     },
     {
-      "path": "PEAVEY 6505+/PEAVEY 6505PLUS RED RHYTHM CHUGGER.nam",
+      "path": "My Amps/6505 rhythm.nam",
       "weight": 0.4,
       "label": "6505"
     }

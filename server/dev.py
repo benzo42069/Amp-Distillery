@@ -4,8 +4,8 @@ local file storage, and the GPU worker run in-process instead of on RunPod.
     python -m server.dev              # http://127.0.0.1:8780
     python -m server.dev --fresh      # start from an empty database
 
-Sign-in still needs a Supabase project (set SUPABASE_URL and SUPABASE_ANON_KEY); without
-one the pages load but the sign-in buttons say sign-in isn't set up.
+Without SUPABASE_URL it signs you in as dev@localhost (DEV_LOGIN), so no accounts are needed.
+Set SUPABASE_URL and SUPABASE_ANON_KEY to try real sign-in against a Supabase project.
 """
 from __future__ import annotations
 

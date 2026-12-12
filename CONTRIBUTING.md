@@ -26,8 +26,8 @@ There is no CI yet, so please run the tests before you open a pull request:
 ```
 
 If you change worker or training code, also run `.venv/bin/python -m distill.tests.test_worker`
-(see its docstring). Renderer changes: `cargo test` in `qualification/runner` and
-`qualification/pinned-core`.
+(see its docstring; it needs the training sweep, `distill/signals/README.md`). Renderer changes:
+`cargo test` in `qualification/runner` and `qualification/pinned-core`.
 
 ## Guidelines
 

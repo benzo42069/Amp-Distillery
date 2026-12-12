@@ -9,6 +9,10 @@ Without --teacher it makes its own teachers: Standard students with random weigh
 exported as .nam files. They are not amps, but rendering and training cost the same, so
 the timings hold. Pass real teachers when you also want to listen to the result.
 
+Runs train on the TONE3000 sweep in distill/signals when it is there. Without it (a fresh
+clone: the sweep isn't redistributed) they use a synthetic signal of the same length and rate,
+so timings still compare, but ESR values only compare between runs on the same signal.
+
 Each run uses a fresh render cache, so render time is the uncached (first-time) cost.
 Results print as a table and are saved to bench-result.json in the output folder. Run
 the same command, with the same teachers, on another machine (for example the Mac) and
@@ -32,11 +36,13 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from . import teachers as T
+from .audio import write_wav
 from .student import Student, save_nam
-from .train import pick_device, train
+from .train import DEFAULT_SIGNAL, pick_device, train
 
 PRICE_PER_HOUR = 0.58  # RunPod Serverless, 16 GB Flex tier (Nov 2026); override with --price
 
@@ -65,13 +71,41 @@ def _watch(run_dir: Path, marks: dict, done: threading.Event) -> None:
         time.sleep(0.1)
 
 
+def bench_signal(out: Path) -> Path | None:
+    """None (the recipe default, the TONE3000 sweep) when the sweep is present; otherwise a
+    deterministic synthetic stand-in of the same shape: 190 s at 48 kHz, log sweeps at several
+    levels plus band-limited noise bursts."""
+    if DEFAULT_SIGNAL.is_file():
+        return None
+    p = out / "synthetic-signal.wav"
+    if not p.is_file():
+        rate, seconds = 48000, 190
+        rng = np.random.default_rng(0)
+        t = np.arange(10 * rate) / rate
+        f0, f1 = 20.0, 20000.0
+        k = np.log(f1 / f0) / t[-1]
+        sweep = np.sin(2 * np.pi * f0 * (np.exp(k * t) - 1) / k)
+        parts = []
+        while sum(len(x) for x in parts) < seconds * rate:
+            parts.append(sweep * 10 ** (rng.uniform(-30, 0) / 20))
+            noise = np.convolve(rng.standard_normal(5 * rate), np.ones(8) / 8, mode="same")
+            parts.append(noise / np.abs(noise).max() * 10 ** (rng.uniform(-30, -3) / 20))
+        write_wav(p, np.concatenate(parts)[: seconds * rate].astype(np.float32), rate)
+    print(f"No {DEFAULT_SIGNAL.name} in distill/signals; using a synthetic signal ({p.name}).", flush=True)
+    return p
+
+
+def _input(signal: Path | None) -> dict:
+    return dict(input=str(signal)) if signal else {}
+
+
 def run_one(name: str, teachers: list[Path], steps: int, student: str, device: str,
-            out: Path, seed: int) -> dict:
+            out: Path, seed: int, signal: Path | None = None) -> dict:
     recipe_dir = out / "recipes"
     recipe_dir.mkdir(parents=True, exist_ok=True)
     cache = Path(tempfile.mkdtemp(prefix="render-cache-", dir=out))
     recipe = dict(name=name, mode="mix", student=student, steps=steps, device=device, seed=seed,
-                  cache_dir=str(cache),
+                  cache_dir=str(cache), **_input(signal),
                   teachers=[dict(path=str(p.resolve()), weight=1.0, label=p.stem) for p in teachers])
     rp = recipe_dir / f"{name}.json"
     rp.write_text(json.dumps(recipe, indent=2))
@@ -100,7 +134,7 @@ def run_one(name: str, teachers: list[Path], steps: int, student: str, device: s
 
 
 def run_parallel(n: int, teachers: list[Path], steps: int, student: str, device: str,
-                 out: Path, seed: int, price: float) -> dict:
+                 out: Path, seed: int, price: float, signal: Path | None = None) -> dict:
     """Start n identical trainings at once, as separate processes, and time them."""
     base = out / f"parallel-{n}"
     recipes, runs = base / "recipes", base / "runs"
@@ -110,7 +144,7 @@ def run_parallel(n: int, teachers: list[Path], steps: int, student: str, device:
         name = f"p{n}-{i + 1}"
         cache = Path(tempfile.mkdtemp(prefix="render-cache-", dir=base))
         recipe = dict(name=name, mode="mix", student=student, steps=steps, device=device, seed=seed + i,
-                      cache_dir=str(cache),
+                      cache_dir=str(cache), **_input(signal),
                       teachers=[dict(path=str(p.resolve()), weight=1.0, label=p.stem) for p in teachers])
         rp = recipes / f"{name}.json"
         rp.write_text(json.dumps(recipe, indent=2))
@@ -158,22 +192,24 @@ def main(a) -> None:
         tdir = out / "synthetic-teachers"
         tdir.mkdir(exist_ok=True)
         teachers = synthetic_teachers(tdir, a.teachers)
+    signal = bench_signal(out)
     device = str(pick_device(a.device))
     gpu = torch.cuda.get_device_name(0) if device.startswith("cuda") else None
     print(f"Device: {device}{f' ({gpu})' if gpu else ''}; {len(teachers)} teacher(s)", flush=True)
 
     steps_list = a.steps or [2000, 12000]
-    results = [run_one(f"bench-{s}", teachers, s, a.student, device, out, a.seed) for s in steps_list]
+    results = [run_one(f"bench-{s}", teachers, s, a.student, device, out, a.seed, signal) for s in steps_list]
     for r in results:
         r["gpu_cost_usd"] = round(r["total_s"] / 3600 * a.price, 4)
 
     parallel = []
     for n in a.parallel or []:
         print(f"\nParallel: {n} training(s) of {a.parallel_steps} steps at once...", flush=True)
-        parallel.append(run_parallel(n, teachers, a.parallel_steps, a.student, device, out, a.seed, a.price))
+        parallel.append(run_parallel(n, teachers, a.parallel_steps, a.student, device, out, a.seed, a.price, signal))
 
     summary = dict(machine=platform.node(), platform=platform.platform(), torch=torch.__version__,
                    device=device, gpu=gpu, cpus=os.cpu_count(), price_per_hour=a.price,
+                   signal=str(signal or DEFAULT_SIGNAL),
                    results=results, parallel=parallel)
     (out / "bench-result.json").write_text(json.dumps(summary, indent=2))
 

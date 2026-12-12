@@ -72,6 +72,9 @@ cd <repo> && git pull && .venv/bin/python -m distill bench
 ```
 
 The synthetic teachers come from a fixed seed, so both machines train on the same targets.
+Without `distill/signals/T3K-sweep-v3.wav` (it isn't in the repo) the bench trains on a fixed
+synthetic signal of the same length instead, so compare ESR only between machines that used the
+same signal (`signal` in `bench-result.json`).
 
 - **steps/s:** the speed comparison.
 - **best val ESR:** should agree closely between MPS and CUDA. It won't match exactly, because
@@ -144,7 +147,7 @@ worker, and `DISTILL_API_URL` set in the endpoint's environment.
 **Test locally, no RunPod and no API needed:** a fake API stands in for both the API and storage.
 
 ```
-python -m distill.tests.test_worker              # your teachers from ~/Documents/NAM EXAMPLES
+python -m distill.tests.test_worker              # your teachers from ~/NAM (or DISTILL_TEACHERS)
 python -m distill.tests.test_worker --quick      # validation and rejections only
 python -m distill.tests.test_worker --teachers a.nam b.nam --steps 500 --stop-at 200
 ```

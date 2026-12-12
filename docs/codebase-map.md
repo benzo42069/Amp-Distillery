@@ -226,7 +226,7 @@ match a live run (`runs.live_token` `:68`, `worker_run` `:426`); **webhook** = H
 | GET | `/healthz` | routes_ops.py:145 | public | Detail only with `X-Health-Key`; 503 when unhealthy |
 | GET | `/api/library` | routes_runs.py:110 | user | Teacher uploads as library rows |
 | GET | `/api/library-folder` | routes_runs.py:114 | user | Always `{folder: ""}` on hosted |
-| GET | `/api/signals` | routes_runs.py:118 | user | Bundled DI plus the user's DIs |
+| GET | `/api/signals` | routes_runs.py:118 | user | Default sweep name plus the user's DIs |
 | GET | `/api/uploads` | routes_runs.py:122 | user | Teachers, DIs, cabs, bytes used and quota |
 | POST | `/api/uploads` | routes_runs.py:157 | user | Multipart `file` plus `kind` = teacher, di or cab |
 | DELETE | `/api/uploads/{upload_id}` | routes_runs.py:270 | user | 409 if a queued or active run uses the file |
@@ -371,7 +371,7 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
   (about a minute; the test skips without the flag, `test_m3_e2e.py:27`).
 - **Worker end to end, no RunPod and no API**: `python -m distill.tests.test_worker` from the repo root
   (docstring and `main` at `distill/tests/test_worker.py:193`). Options: `--teachers a.nam b.nam` (default
-  folder `~/Documents/NAM EXAMPLES`, `:28`), `--steps 500`, `--stop-at 200`, `--quick` (checks only), `--keep`.
+  folder `~/NAM` or `DISTILL_TEACHERS`, `:28`), `--steps 500`, `--stop-at 200`, `--quick` (checks only), `--keep`.
   It uses `fake_api.py` (`FakeApi`, `:15`) as both API and storage. It needs the Rust renderer, which
   `teachers.ensure_runner` (`teachers.py:42`) builds on first use.
 - **CI**: none. Run the tests locally before sending a change.
@@ -399,7 +399,7 @@ Test-only: `DISTILL_E2E`, `DISTILL_E2E_TEACHERS`, `DISTILL_E2E_STEPS` (`server/t
   `cargo build --release --locked` (lines 14-24), installs `distill/worker-requirements.txt` and runs `pip check`
   (lines 29-30), copies `distill/` only (line 36), and sets `CMD ["python", "-m", "distill", "worker"]` (line 38).
 - RunPod can build the image straight from the repo's Dockerfile through its GitHub integration.
-- Endpoint as first planned (`distill/DEPLOY.md:143-144`): 16 GB GPU, execution timeout at least 65 minutes (live: 12,000 s), one job
+- Endpoint as first planned (`distill/DEPLOY.md:143-144`): 16 GB GPU, execution timeout at least 65 minutes, one job
   per worker, `DISTILL_API_URL` set. On the API side, `MAX_IN_FLIGHT` must not be above the endpoint's max workers (both 10 now),
   and `RUNPOD_TIMEOUT_S` must be at or below the endpoint timeout (`server/LAUNCH.md:22-26`, `config.py:65`).
 - Sizing check: the largest default run (30,000 steps, 8 models) has a time limit of about 2,000 s by
