@@ -85,8 +85,8 @@ Where the project is heading. Issues and pull requests on any of these are welco
 - **Neural modeling beyond amps.** Bring the same distillation to nonlinear effects: overdrive,
   fuzz, distortion, compressors and preamps, so you can blend and distill pedal captures the way
   you blend amps today.
-- **Pedals and full rigs.** Blend whole signal chains (pedal into amp into cab) and distill each
-  into a single model you can load anywhere NAM runs.
+- **Pedals and full rigs.** Blend whole signal chains (pedal into amp into cab) and distill the
+  whole chain into a single model you can load anywhere NAM runs.
 - **CI and automated review.** Add continuous integration for the Python and Rust test suites,
   and use Codex for pull-request review and maintainer automation, so outside contributions get
   fast, consistent feedback.

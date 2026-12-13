@@ -7,9 +7,7 @@ fixtures are allowed).
 
 - **Build:** `docker build -t distill-worker .` from the repo root.
 - **Serverless:** RunPod can build the endpoint image itself from this repo's Dockerfile
-  (its GitHub integration), with no Actions and no registry. The amp packs stay out of the image
-  either way, but RunPod's builder downloads the whole repo to build it. See *Serverless worker*
-  below.
+  (its GitHub integration), with no Actions and no registry. See *Serverless worker* below.
 - **Default command:** the image runs the Serverless worker (`python -m distill worker`). For a
   benchmark, override the command with `python -m distill bench`.
 
