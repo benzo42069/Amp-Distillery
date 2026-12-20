@@ -155,11 +155,12 @@ def test_pages_have_no_inline_scripts(client, page):
         assert client.get(src).status_code == 200, src
 
 
-def test_sign_in_page_offers_password_and_code():
-    from pathlib import Path
-    js = (Path(__file__).parents[1] / "web" / "index.js").read_text()
-    for fn in ("signUp", "signInPassword", "resetPassword", "emailLink", "emailCode", "signInWith"):
-        assert fn in js
+def test_retired_site_points_to_local_dashboard(client):
+    html = client.get("/").text
+    assert "python -m distill dashboard" in html
+    assert "github.com/benzo42069/Amp-Distillery" in html
+    assert "<form" not in html and "/auth.js" not in html
+    assert client.get("/index.js").status_code == 404
 
 
 # B5: a run that hit its time limit says so, rather than looking like a normal finish.

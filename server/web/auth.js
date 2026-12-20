@@ -213,14 +213,14 @@ export async function signOut() {
 // fetch() for our API with the session token. Sends people to sign in when it has expired.
 export async function api(path, opts = {}) {
   const s = await session();
-  if (!s) { location.href = "/#signin"; throw new Error("Please sign in."); }
+  if (!s) { location.href = "/"; throw new Error("Please sign in."); }
   const headers = Object.assign({ Authorization: `Bearer ${s.access_token}`, "X-Browser-Id": browserId() }, opts.headers || {});
   if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
   const r = await fetch(path, Object.assign({}, opts, { headers }));
   if (r.status === 401) {
     // Drop the local session first, or the sign-in page sends us straight back here.
     try { await (await supa()).auth.signOut({ scope: "local" }); } catch (e) {}
-    location.href = "/#signin"; throw new Error("Please sign in again.");
+    location.href = "/"; throw new Error("Please sign in again.");
   }
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
   if (!r.ok) throw new Error((data && (data.error || data.detail)) || `Request failed (${r.status})`);

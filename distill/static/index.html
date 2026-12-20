@@ -11,6 +11,7 @@
 <body>
 <header class="brandbar">
   <span class="brand"><img src="/static/assets/brand-mark.svg" alt="" width="30" height="30"><span class="wordmark">The Amp Distillery</span></span>
+  <nav aria-label="Workspace"><a href="#mixer">Mixer</a><a href="#runs">Runs</a></nav>
 </header>
 <main class="layout">
   <!-- Library -->
@@ -32,13 +33,18 @@
 
   <div class="main-col">
     <!-- Blend builder -->
-    <section class="panel builder" aria-label="New blend">
+    <section id="mixer" class="panel builder" aria-label="New blend">
       <div class="panel-head">
         <h2><span class="i i-blend" aria-hidden="true"></span>New blend</h2>
-        <span class="hint" id="pickHint">Click models in the library to add them</span>
+        <button type="button" id="equalize" hidden>Equal mix</button>
+        <span class="hint" id="pickHint">0 of 8 models</span>
       </div>
 
-      <div id="blendEmpty"><b>Click models in the library to add them</b>, up to 8. One model gives you a copy of it; two or more make a blend.</div>
+      <div id="blendEmpty">
+        <h1>Shape your tone</h1>
+        <p>Pick up to eight captures from the library. Mix them into one .nam or train a copy of a single model.</p>
+        <button type="button" id="browse"><span class="i i-add" aria-hidden="true"></span>Browse library</button>
+      </div>
       <div id="blendBar" class="blend-bar" hidden></div>
       <div id="blendList" class="blend-list"></div>
       <details id="bandsBox" class="advanced bands" hidden>
@@ -49,13 +55,13 @@
       </details>
 
       <div class="options">
-        <p class="explain">The amps play side by side, level-matched, mixed by your percentages (or band by band, with Tone bands on). You get one .nam of that blend.</p>
+        <h3>Training settings</h3>
         <div class="field-row">
           <div class="field">
             <label for="student">Model size</label>
             <span class="select"><select id="student" aria-describedby="studentHint">
               <optgroup label="A2 (NAM plugin)">
-                <option value="a2" selected>A2 (plugins, recommended)</option>
+                <option value="a2" selected>A2 · Recommended</option>
                 <option value="a2-full">A2-Full only</option>
                 <option value="a2-lite">A2-Lite only</option>
               </optgroup>
@@ -76,18 +82,18 @@
             </select></span>
           </div>
           <div class="field grow">
-            <label for="runName">Name</label>
+            <label for="runName">Blend name</label>
             <input id="runName" type="text" maxlength="64" placeholder="my-blend" aria-describedby="trainMsg">
           </div>
         </div>
         <p class="explain" id="studentHint"></p>
-        <div class="field di-field">
+        <details class="advanced">
+          <summary>Advanced audio settings<span class="i i-chevron" aria-hidden="true"></span></summary>
+          <div class="field di-field">
           <label for="valInput">Score it with your own playing (optional)</label>
           <input id="valInput" type="text" placeholder="~/Desktop/my-guitar-di.wav">
           <p class="explain">A DI is a dry recording of your guitar, straight from the interface, as a WAV (44.1 to 192 kHz). The scores then use your playing, and it is first in the Listen menu next to the built-in clips. The model never trains on it.</p>
         </div>
-        <details class="advanced">
-          <summary>Advanced<span class="i i-chevron" aria-hidden="true"></span></summary>
           <div class="field">
             <label for="input">Training signal</label>
             <input id="input" type="text" placeholder="">
@@ -109,7 +115,7 @@
     </section>
 
     <!-- Runs -->
-    <section class="panel runs" aria-label="Runs">
+    <section id="runs" class="panel runs" aria-label="Runs">
       <div class="panel-head"><h2><span class="i i-monitor" aria-hidden="true"></span>Runs</h2></div>
       <div class="runs-body">
         <div id="runList" class="run-list"></div>

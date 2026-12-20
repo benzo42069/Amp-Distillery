@@ -5,20 +5,9 @@ Blend several [Neural Amp Modeler](https://www.neuralampmodeler.com) (`.nam`) ca
 a small student network learns to play the blend. The output is an ordinary `.nam` file that
 loads in the standard NAM plugin, as a single A1 model or NAM's A2 plugin layout.
 
-This is the source of the hosted service at [ampdistillery.com](https://ampdistillery.com), and
-it also runs entirely on your own machine.
-
-## What's here
-
-| Path | What it is |
-|---|---|
-| [`distill/`](distill/README.md) | The blending engine: teacher rendering, student training, export to `.nam`, the local dashboard and 3D training monitor, and the GPU worker for the hosted service. |
-| [`server/`](server/README.md) | The hosted web service: a FastAPI app with Supabase sign-in, Postgres and storage, a credit ledger, Lemon Squeezy payments, and a dispatcher that sends runs to RunPod Serverless GPUs. |
-| [`supabase/migrations/`](supabase/migrations) | The database schema, applied in name order. |
-| [`qualification/runner/`](qualification/runner) | Rust CLI that renders NAM models (the teachers), matching the reference NAM implementation within 1e-5 (`qualification/pinned-core/tests/parity.rs`). |
-| [`qualification/pinned-core/`](qualification/pinned-core) | `nam-rs`, the Rust NAM inference library the runner uses (MIT, see its `LICENSE` and `NOTICE`; local changes in `PATCH.md`). |
-| [`docs/codebase-map.md`](docs/codebase-map.md) | A hop-by-hop map of the code, for contributors. |
-| `Dockerfile` | The GPU worker image (CUDA PyTorch + the Rust renderer + `distill/`). |
+**Run Amp Distillery on your own machine.** Clone or fork this repository and
+launch the mixer directly. No account, credits or cloud services are required.
+Captures and training runs stay on your computer.
 
 ## Quick start (local, no accounts)
 
@@ -38,26 +27,17 @@ You need Python 3.12 and Rust (`curl --proto '=https' --tlsv1.2 -sSf https://sh.
 The command line (`python -m distill train`, `export`, `bench`, ...) and every recipe setting are
 documented in [`distill/README.md`](distill/README.md).
 
-## Running the hosted stack locally
+## What's here
 
-`server/dev.py` runs the whole site on your machine with no cloud accounts: an embedded
-Postgres (`pgserver`) with the schema, local file storage, and the GPU worker run in-process
-instead of on RunPod. With no `SUPABASE_URL` set it signs you in as `dev@localhost`; set
-`SUPABASE_URL` and `SUPABASE_ANON_KEY` to try real sign-in against a Supabase project.
-
-```sh
-uv venv -p 3.12 .venv
-uv pip install --python .venv/bin/python -r server/requirements-dev.txt -r distill/requirements.txt
-.venv/bin/python -m server.dev --port 8781
-```
-
-Training runs need Rust and the sweep in `distill/signals`, or an uploaded DI chosen as the
-training signal.
-
-Setting up a real deployment (Supabase, Lemon Squeezy, RunPod, Cloudflare) is covered in
-[`server/README.md`](server/README.md), [`server/LAUNCH.md`](server/LAUNCH.md) and
-[`distill/DEPLOY.md`](distill/DEPLOY.md). All secrets come from environment variables
-(`server/config.py` lists every setting); none belong in the repo.
+| Path | What it is |
+|---|---|
+| [`distill/`](distill/README.md) | The blending engine: teacher rendering, student training, export to `.nam`, the local dashboard and 3D training monitor, and the legacy GPU worker. |
+| [`server/`](server/README.md) | Legacy server code, unused by the local dashboard. Includes a FastAPI app with Supabase sign-in, Postgres and storage, a credit ledger, Lemon Squeezy payments, and a dispatcher that sends runs to RunPod Serverless GPUs. |
+| [`supabase/migrations/`](supabase/migrations) | Legacy server database schema. |
+| [`qualification/runner/`](qualification/runner) | Rust CLI that renders NAM models (the teachers), matching the reference NAM implementation within 1e-5 (`qualification/pinned-core/tests/parity.rs`). |
+| [`qualification/pinned-core/`](qualification/pinned-core) | `nam-rs`, the Rust NAM inference library the runner uses (MIT, see its `LICENSE` and `NOTICE`; local changes in `PATCH.md`). |
+| [`docs/codebase-map.md`](docs/codebase-map.md) | A hop-by-hop map of the code, for contributors. |
+| `Dockerfile` | Legacy GPU worker image (CUDA PyTorch + the Rust renderer + `distill/`). |
 
 ## Tests
 
@@ -68,7 +48,7 @@ Setting up a real deployment (Supabase, Lemon Squeezy, RunPod, Cloudflare) is co
 The server tests start a throwaway local Postgres. When you change worker or training code, also
 run the end-to-end worker test, which trains locally against a fake API:
 `.venv/bin/python -m distill.tests.test_worker --teachers a.nam b.nam` (`--quick` for the
-validation checks only). Like the hosted worker, it needs the training sweep in `distill/signals`.
+validation checks only). It needs the training sweep in `distill/signals`.
 
 ## Not included
 

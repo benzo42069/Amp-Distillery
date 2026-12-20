@@ -1,5 +1,5 @@
 // Runs before the dashboard's app.js / monitor.js on the hosted site (/app, /monitor).
-// - Every /api/ call gets the signed-in user's token; no session sends them to sign in.
+// - Every /api/ call gets the signed-in user's token; no session returns to the local setup guide.
 // - Adds the credits pill, sign-out, an upload area, and DI pickers in place of file paths.
 // It is a classic script so fetch is wrapped before the dashboard's first request.
 window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load after this script
@@ -13,7 +13,7 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
 
   async function toSignIn(a) {
     try { await (await a.supa()).auth.signOut({ scope: "local" }); } catch (e) {}
-    location.href = "/#signin";
+    location.href = "/";
   }
 
   window.fetch = async function (input, init) {
@@ -23,7 +23,7 @@ window.DISTILL_HOSTED = true;  // read by app.js and monitor.js, which load afte
     const a = await auth();
     let s = null;
     try { s = await a.session(); } catch (e) {}
-    if (!s) { location.href = "/#signin"; return never(); }
+    if (!s) { location.href = "/"; return never(); }
     const opts = Object.assign({}, init);
     opts.headers = new Headers((init && init.headers) || {});
     opts.headers.set("Authorization", `Bearer ${s.access_token}`);
