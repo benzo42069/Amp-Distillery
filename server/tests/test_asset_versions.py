@@ -58,10 +58,10 @@ def test_stamp_leaves_other_urls_alone():
 
 
 def test_versioned_modules_import_auth_at_the_same_version(client, services):
-    # A browser that kept an old /auth.js must not run it under a new index.js (missing exports
-    # break the whole sign-in page), so each module's imports carry the page's version too.
+    # A browser that kept an old /auth.js must not run it under a new account.js (missing exports
+    # break the account page), so each module's imports carry the page's version too.
     v = services.asset_version
-    for name in ("index.js", "credits.js", "account.js", "reset.js"):
+    for name in ("credits.js", "account.js", "reset.js"):
         r = client.get(f"/{name}?v={v}")
         assert r.status_code == 200 and "immutable" in r.headers["cache-control"], name
         assert r.headers["content-type"].startswith(("text/javascript", "application/javascript")), name
@@ -73,10 +73,10 @@ def test_versioned_modules_import_auth_at_the_same_version(client, services):
 
 
 def test_unversioned_and_stale_assets_are_revalidated(client):
-    for u in ("/auth.js", "/site.css", "/index.js?v=000000000000"):
+    for u in ("/auth.js", "/site.css", "/account.js?v=000000000000"):
         r = client.get(u)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", u
-    assert 'from "/auth.js?v=' in client.get("/index.js?v=000000000000").text
+    assert 'from "/auth.js?v=' in client.get("/account.js?v=000000000000").text
 
 
 def test_version_covers_the_stamping_code(tmp_path, monkeypatch):

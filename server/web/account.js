@@ -6,7 +6,7 @@ const say = (t, cls = "") => { $("#msg").textContent = t; $("#msg").className = 
 const mb = (b) => `${(b / 1048576).toFixed(1)} MB`;
 
 async function boot() {
-  if (!(await session())) { location.href = "/#signin"; return; }
+  if (!(await session())) { location.href = "/"; return; }
   const a = await api("/api/account");
   $("#credits").textContent = `${n(a.balance)} credits`;
   const facts = $("#facts");

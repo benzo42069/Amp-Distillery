@@ -3,73 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#080a0b">
-<title>The Amp Distillery</title>
-<meta name="description" content="Blend your NAM captures into one model. Upload your amps, set the mix, download a .nam.">
+<title>The Amp Distillery · Local edition</title>
 <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<header class="topbar">
+<main class="local-guide">
   <span class="brand"><img src="/static/assets/brand-mark.svg" alt="" width="30" height="30"><span class="wordmark">The Amp Distillery</span></span>
-  <a class="login-jump" href="#signin">Sign in ↓</a>
-</header>
-<main class="site">
-  <section class="hero">
-    <div class="panel">
-      <h1>Distill your amps into one model</h1>
-      <p>Upload the NAM captures you own, choose how much of each you want, and get back a single
-         <code>.nam</code> that plays the blend. Training runs on our GPUs; you watch it learn live.</p>
-      <p>New accounts get <b id="grant">34,000</b> free credits, enough for two full-length blends of two amps.</p>
-      <div class="facts">
-        <div class="stat"><b>1 credit</b><span>per training step</span></div>
-        <div class="stat"><b>1,000</b><span>credits per model in the blend</span></div>
-        <div class="stat"><b>$5</b><span>for 50,000 credits</span></div>
-      </div>
-    </div>
-    <div class="panel signin" id="signin">
-      <div class="auth-tabs" role="tablist" aria-label="Account">
-        <button type="button" role="tab" id="tabUp" aria-selected="true" aria-controls="signin">Create account</button>
-        <button type="button" role="tab" id="tabIn" aria-selected="false" aria-controls="signin">Sign in</button>
-      </div>
-      <div id="authMain" class="signin">
-        <button class="ghost" id="google" type="button" hidden>Continue with Google</button>
-        <div class="gsi" id="googleGsi" hidden></div>
-        <button class="ghost apple" id="apple" type="button" hidden>Continue with Apple</button>
-        <div class="or" id="orEmail" hidden><span>or with email</span></div>
-        <form id="pwForm" class="signin" novalidate>
-          <label class="fl" for="email">Email</label>
-          <input type="email" id="email" required autocomplete="email" placeholder="you@example.com">
-          <div class="fl-row"><label class="fl" for="password">Password</label>
-            <button type="button" class="linkish" id="forgot" hidden>Forgot password?</button></div>
-          <div class="pw-wrap">
-            <input type="password" id="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
-            <button type="button" class="linkish pw-show" id="showPw" aria-pressed="false" aria-label="Show password">Show</button>
-          </div>
-          <button class="primary" type="submit" id="pwSubmit">Create account</button>
-        </form>
-        <button type="button" class="linkish small" id="useCode" hidden>Email me a one-time sign-in code instead</button>
-      </div>
-      <form id="codeForm" class="signin" hidden>
-        <p class="msg">We sent a 6-digit code (and a sign-in link) to <b id="codeTo"></b>. Type the code, or click the link in the email.</p>
-        <input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="6-digit code">
-        <button class="primary" type="submit">Sign in</button>
-        <button type="button" class="linkish small back">Back</button>
-      </form>
-      <div id="checkEmail" class="signin" hidden>
-        <h2 class="check-h">Check your email</h2>
-        <p class="msg" id="checkText"></p>
-        <button type="button" class="ghost" id="resend">Send it again</button>
-        <button type="button" class="linkish small back">Back</button>
-      </div>
-      <p class="msg" id="msg" role="status"></p>
-      <p class="explain" id="agree">By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy policy</a>.
-        Only upload captures you own or have the rights to use.</p>
-    </div>
+  <section class="panel">
+    <h1>Mix amps on your machine</h1>
+    <p>The online service has closed. You can run the mixer locally for free, without an account.</p>
+    <ol>
+      <li>Clone or fork Amp Distillery on GitHub.</li>
+      <li>Follow the quick start to install dependencies and add your captures and training signal.</li>
+      <li>Launch <strong>Distill Dashboard.command</strong> on macOS or run <code>python -m distill dashboard</code> in your project environment.</li>
+    </ol>
+    <a class="primary" href="https://github.com/benzo42069/Amp-Distillery#quick-start-local-no-accounts">View quick start ↗</a>
   </section>
 </main>
-<footer class="legal"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/refunds.html">Refunds</a> · <a href="https://abyssalaudio.com" target="_blank" rel="noopener">Abyssal Audio LLC</a></footer>
-<script type="module" src="/index.js"></script>
 </body>
 </html>

@@ -260,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error("forbidden", 403)
         path = unquote(urlparse(self.path).path)
         try:
-            if path in ("/", "/index.html"):
+            if path in ("/", "/index.html", "/app", "/app.html"):
                 return self._static("index.html")
             if path.startswith("/static/"):
                 return self._static(path[len("/static/"):])

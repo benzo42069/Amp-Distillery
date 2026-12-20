@@ -1,12 +1,5 @@
 /* Hosted-site additions on top of the dashboard's Graphite Ice styles (/static/styles.css). */
 .site { max-width: 1080px; margin: 0 auto; padding: 28px; display: grid; gap: 22px; }
-.hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 22px; align-items: start; }
-.hero h1 { font: 600 40px/1.1 "Cinzel", Georgia, serif; letter-spacing: .04em; margin: 0 0 14px; }
-.hero p { color: var(--muted); font-size: 16px; margin: 0 0 12px; max-width: 52ch; }
-.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
-.facts .stat { border-radius: 10px; padding: 14px; }
-.facts b { display: block; font-size: 20px; color: var(--accent); font-family: var(--mono); }
-.facts span { color: var(--muted); font-size: 12.5px; }
 .signin { display: grid; gap: 12px; }
 .signin[hidden], .signin [hidden] { display: none !important; }
 .signin .primary, .signin button.ghost { width: 100%; justify-content: center; }
@@ -15,13 +8,6 @@
 input[type=email], input[type=password], #signin input[type=text], .signin input[type=text], input.code { width: 100%; height: 40px; padding: 0 14px; border: 0; background: none;
   border-image: url(/static/assets/field-well.svg) 10 fill / 10px stretch; border-style: solid; border-radius: 10px; }
 input[type=email]:focus, input[type=password]:focus, .signin input[type=text]:focus, input.code:focus { border-image-source: url(/static/assets/field-well-focus.svg); outline: none; }
-/* Sign-in panel: Create account / Sign in tabs, labelled fields, quiet text buttons. */
-.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 4px;
-  border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .08); }
-.auth-tabs button { height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted);
-  font: 600 14px/1 inherit; font-family: inherit; cursor: pointer; }
-.auth-tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.auth-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .signin form.signin { gap: 8px; }
 .signin .fl { font-size: 12.5px; color: var(--muted); font-weight: 600; margin-top: 4px; }
 .signin .fl-row { display: flex; justify-content: space-between; align-items: baseline; }
@@ -50,9 +36,6 @@ input.code { font-family: var(--mono); letter-spacing: .3em; text-align: center;
 .legal { color: var(--faint); font-size: 12px; text-align: center; padding: 10px 0 28px; }
 .legal a { color: var(--muted); }
 @media (max-width: 760px) {
-  .hero { grid-template-columns: 1fr; }
-  .hero h1 { font-size: 30px; }
-  .facts { grid-template-columns: 1fr; }
   .site, .topbar { padding-left: 16px; padding-right: 16px; }
 }
 /* Apple's guidelines: a plain black or white button with their wording. Swap in Apple's
@@ -113,37 +96,14 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px;
 .captcha.asking .captcha-note { display: block; }
 @media (max-width: 340px) { .captcha.asking { padding: 12px 0; max-width: none; } }  /* the widget is 300 px and cannot shrink */
 
-/* Keep the amp photography behind the headline, clear of the account form. */
-.site:has(.hero) { max-width: 1240px; padding-top: clamp(32px, 7vh, 100px); }
-.hero { grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); gap: 32px; }
-.hero > .panel:first-child {
-  padding: clamp(24px, 3vw, 48px);
-  background: linear-gradient(0deg, #121213 42%, transparent 100%),
-    url(/static/assets/tubes.jpg) top center / 100% auto no-repeat, #121213;
-}
-.hero h1 {
-  font: 680 clamp(36px, 4.4vw, 68px)/1 "Geist", sans-serif;
-  letter-spacing: -.055em; max-width: 12ch; margin: 110px 0 24px;
-  text-shadow: 0 2px 18px #090909;
-}
-.hero p { line-height: 1.55; color: #c3c1bf; }
-#signin { padding: clamp(20px, 2.4vw, 36px); }
-#signin .explain { font-size: 13px; margin: 0; }
-#signin .msg:empty { display: none; }
 .topbar, .topbar .who, .brandbar .who { flex-wrap: wrap; overflow-wrap: anywhere; }
-@media (max-width: 900px) {
-  .hero { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .hero h1 { margin-top: 44px; }
-  .facts { gap: 6px; }
-  .facts .stat { padding: 10px; }
-  .facts b { font-size: 15px; }
+.local-guide { max-width: 830px; margin: auto; padding: 32px 18px; }
+.local-guide section {
+  margin-top: 28px; padding: clamp(22px, 5vw, 52px);
+  background: linear-gradient(0deg,#171719 61%,transparent), url(/static/assets/tubes.jpg) center top / 100% auto no-repeat, #171719;
 }
-.login-jump { display: none; }
-@media (max-width: 900px) {
-  .login-jump { display: inline-block; color: var(--accent); padding-block: 10px; font-weight: 600; }
-  #signin { scroll-margin-top: 16px; }
-}
-@media (max-width: 760px) {
-  .hero .facts .stat { display: flex; gap: 12px; align-items: center; }
-  .hero .facts b { min-width: 9ch; }
-}
+.local-guide h1 { max-width: 12ch; margin: 12% 0 20px; font-size: clamp(34px, 6vw, 62px); line-height: 1; letter-spacing: -.05em; }
+.local-guide p, .local-guide li { font-size: 16px; line-height: 1.6; color: #d5d4d2; }
+.local-guide ol { padding-left: 20px; margin-bottom: 28px; }
+.local-guide li { margin-bottom: 10px; }
+.local-guide li::marker { color: var(--accent); }

@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import credits as C
 from .assets import VersionedFiles, version as asset_version
@@ -89,6 +89,12 @@ def create_app(services: Services) -> FastAPI:
         import uuid as _uuid
 
         import jwt as _jwt
+
+        # The legacy development harness already provides its own local session.
+        @app.get("/")
+        @app.get("/index.html")
+        def dev_home():
+            return RedirectResponse("/app")
 
         @app.post("/dev/sign-in")
         def dev_sign_in(body: dict):

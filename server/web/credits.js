@@ -82,7 +82,7 @@ async function packs() {
 }
 
 async function boot() {
-  if (!(await session())) { location.href = "/#signin"; return; }
+  if (!(await session())) { location.href = "/"; return; }
   const start = await me();
   packs().catch((e) => say(e.message, "err"));
   ledger().catch(() => {});

@@ -20,8 +20,8 @@ def served(tmp_path, monkeypatch):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     port = httpd.server_address[1]
 
-    def get(rng=None):
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/files/r1/preview-c1-s1.wav")
+    def get(rng=None, path="/files/r1/preview-c1-s1.wav"):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
         if rng:
             req.add_header("Range", rng)
         try:
@@ -54,3 +54,11 @@ def test_odd_ranges(served):
     assert get("bytes=5000-")[0] == 416
     assert get("bytes=-100")[2] == body  # suffix ranges aren't handled: the whole file is fine
     assert get("bytes=0-1,5-6")[2] == body
+
+
+def test_local_entry_points_open_mixer_directly(served):
+    _, get = served
+    for path in ("/", "/index.html", "/app", "/app.html"):
+        code, _, html = get(path=path)
+        assert code == 200 and b'id="mixer"' in html
+        assert b"hosted-boot" not in html and b"Sign in" not in html

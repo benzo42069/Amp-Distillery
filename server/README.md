@@ -1,3 +1,7 @@
+> **Legacy server.** The online service has been retired and its sign-in page removed.
+> For a clone or fork, use the [local dashboard](../README.md#quick-start-local-no-accounts).
+> The deployment notes below describe the former service.
+
 # The Amp Distillery: API server
 
 This is the hosted service from `distill/HOSTING_PLAN.md`. It is one FastAPI app that serves the
