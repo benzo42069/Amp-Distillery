@@ -160,3 +160,10 @@ $("#codeForm").onsubmit = async (ev) => {
   catch (e) { say(friendly(e), "err"); }
 };
 
+
+$(".login-jump").onclick = (event) => {
+  event.preventDefault();
+  setMode("in");
+  $("#signin").scrollIntoView({ block: "start" });
+  $("#email").focus({ preventScroll: true });
+};

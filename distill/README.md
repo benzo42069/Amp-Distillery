@@ -85,9 +85,10 @@ Drag to orbit, scroll to zoom. The monitor redraws only as often as needed, so i
 competes as little as possible with training for the GPU. three.js 0.170 is bundled
 in `static/vendor/`, so it works offline.
 
-**Look:** the dashboard and monitor use the dark Graphite Ice style, set in the bundled Geist
-fonts. Its glass panels, buttons, icons and backdrop are Inkscape drawings in `ui-kit/`; see
-`ui-kit/README.md` to edit them.
+**Mix controls:** Select two or more models to unlock **Equal mix** and **Tone bands**.
+Equal mix resets the active sliders to equal shares, including each frequency band
+when Tone bands is on. Expand **Advanced audio settings** for your own DI recording,
+training signal and input calibration.
 
 One run trains at a time. Closing the dashboard does not stop a run already training.
 Training uses the M4's GPU (PyTorch "mps") automatically.

@@ -1,22 +1,17 @@
-/* The Amp Distillery · Graphite Ice (dark glass, edge-lit), in Descent's Glacier white & slate
- *
- * Colours are the Descent plugin's palette (abyss-plugin editor.rs: accent 164,221,242; ink 233,238,240;
- * secondary 170,176,180; face 17,19,20; background 8,10,11; deep 52,74,86). The look comes from the Inkscape-drawn assets in static/assets/ (sources in ui-kit/graphite/) and the bundled Geist fonts:
- * glass frames are 9-slice SVGs applied with border-image, icons are SVG masks, and the
- * backdrop is a single SVG. CSS here does layout, colour tokens and data-driven fills only.
- */
+/* Shared dashboard and hosted site. The mixer and monitor use the same
+ * eight signal colors. Amber highlights actions and the active controls. */
 :root {
-  --bg: #080a0b;
-  --surface: #111314;
+  --bg: #0e0e0f;
+  --surface: #19191b;
   --text: #e9eef0;
   --muted: #aab0b4;
   --faint: #848d93; /* 5.8:1 on the field wells, 4.6:1 on a selected chip */
   --line: rgba(233, 238, 240, .08);
   --well: rgba(0, 0, 0, .5);
-  --accent: #a4ddf2;
+  --accent: #ffb36b;
   --accent-ink: #0b1519;
-  --accent-soft: rgba(164, 221, 242, .12);
-  --accent-line: rgba(164, 221, 242, .35);
+  --accent-soft: #ffab581a;
+  --accent-line: #ffab5860;
   --amber: #ffb547;
   --good: #59d9a0;
   --warn: #ffb547;
@@ -35,8 +30,6 @@
 * { box-sizing: border-box; }
 html { min-height: 100%; background: var(--bg); }
 html, body { margin: 0; }
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: url(assets/backdrop.svg) center / cover no-repeat; }
 body {
   min-height: 100vh;
   background: var(--bg);
@@ -58,7 +51,7 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   border-style: solid; border-width: 0;
 }
-.panel::before { border-image: url(assets/glass-panel.svg) 84 fill / 84px / 36px stretch; }
+.panel { background: var(--surface); border: 1px solid #323235; box-shadow: 0 12px 32px #0002; }
 .chip::before, .run-item::before, .stat::before, .blend-row::before, .blender::before, .player::before, .files a::before {
   border-image: url(assets/glass-chip.svg) 12 fill / 12px stretch;
 }
@@ -77,17 +70,14 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
 .i-log { --i: url(assets/icons/log.svg); } .i-wave { --i: url(assets/icons/wave.svg); }
 .i-blend { --i: url(assets/icons/blend.svg); } .i-cancel { --i: url(assets/icons/cancel.svg); }
 
-/* ---------- brand: Cinzel in glacier white, as on the Descent nameplate ---------- */
-.brandbar { max-width: 1560px; margin: 0 auto; padding: 22px 28px 0; display: flex; align-items: center; }
+/* Workspace navigation */
+.brandbar { max-width: 1560px; margin: 0 auto; padding: 22px 28px 0; display: flex; gap: 32px; align-items: center; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand img { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); }
-.wordmark {
-  font: 600 21px/1 "Cinzel", "Trajan Pro", Georgia, serif; letter-spacing: .06em; text-transform: uppercase;
-  background: linear-gradient(180deg, #ecfaff 0%, #e9eef0 30%, #cfe4ec 52%, #aab0b4 76%, #7d878d 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  -webkit-text-stroke: .6px rgba(18, 26, 32, .85);
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .9)) drop-shadow(0 0 8px rgba(164, 221, 242, .22));
-}
+.brand img { filter: sepia(1) saturate(3); }
+.wordmark { font: 700 21px/1.15 "Geist", sans-serif; letter-spacing: -.04em; }
+.brandbar nav { display: flex; gap: 20px; }
+.brandbar nav a { color: var(--muted); text-decoration: none; padding: 8px 0; font-weight: 550; }
+.brandbar nav a:hover, .brandbar nav a:focus-visible { color: var(--accent); }
 
 /* ---------- layout ---------- */
 .layout {
@@ -98,13 +88,33 @@ h4 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacin
 .panel { border-radius: 14px; padding: 22px; min-width: 0; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; min-height: 22px; }
 .panel-head h2 { display: flex; align-items: center; gap: 8px; }
-/* Panel titles in letter-spaced Cinzel, like Descent's PITCH REGISTER label. */
-.panel-head h2 { font: 600 13px/1.2 "Cinzel", "Trajan Pro", Georgia, serif; letter-spacing: .2em; }
+.panel-head h2, .options h3 { margin: 0; color: var(--text); font-size: 18px; font-weight: 610; letter-spacing: -.025em; text-transform: none; }
+.options h3 { font-size: 16px; }
 .panel-head h2 .i { width: 16px; height: 16px; color: var(--accent); }
 .count, .hint { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 18px 4px; }
-#blendEmpty { padding: 16px 18px; margin-bottom: 16px; border-radius: 12px; border: 1px dashed rgba(233, 238, 240, .16); color: var(--muted); }
-#blendEmpty b { color: var(--text); font-weight: 600; }
+#blendEmpty {
+  background: linear-gradient(90deg, #070708 0%, #070708cf 35%, transparent 72%), url(assets/tubes.jpg) center 48% / cover;
+  padding: clamp(20px, 2.4vw, 38px); margin-bottom: 24px; border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #ffffff13;
+}
+#blendEmpty h1 { font-size: clamp(30px, 3.1vw, 54px); letter-spacing: -.055em; line-height: 1.06; margin: 0; }
+#blendEmpty p { max-width: min(39ch, 55%); color: #d0cccc; margin: 12px 0 22px; line-height: 1.55; }
+#browse, #equalize {
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 8px;
+  color: var(--accent); background: #2f2116; border: 1px solid var(--accent-line); font-weight: 580; cursor: pointer;
+}
+#browse:hover, #equalize:hover { background: #483120; }
+#equalize { margin-left: auto; font-size: 13px; padding: 6px 10px; }
+#equalize[hidden] { display: none; }
+.count, .hint { font: 12px var(--mono); }
+#mixer, #runs { scroll-margin-top: 16px; }
+.library .empty { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #blendEmpty { background-position: center, 62% center; background-image: linear-gradient(90deg,#070708fa,#070708bf 65%,#07070855),url(assets/tubes.jpg); }
+  #blendEmpty p { max-width: 27ch; }
+  .brandbar { gap: 8px 20px; }
+}
 
 /* ---------- fields: drawn wells ---------- */
 input[type=text], input[type=search], input[type=number], select {
@@ -157,9 +167,9 @@ input[type=range]:focus-visible::-webkit-slider-thumb { filter: drop-shadow(0 0 
   height: 40px; padding: 0 28px; border: 0; background: none; color: var(--accent-ink); text-decoration: none; white-space: nowrap;
   font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border-radius: 10px;
 }
-.primary::before { border-image: url(assets/btn-primary.svg) 12 fill / 12px stretch; }
-.primary:hover:not(:disabled)::before { border-image-source: url(assets/btn-primary-hover.svg); }
-.primary:active:not(:disabled)::before { border-image-source: url(assets/btn-primary-pressed.svg); }
+.primary { background: linear-gradient(#ffc087, #ff9d49); color: #241409; box-shadow: inset 0 1px #ffffff55; }
+.primary:hover:not(:disabled) { filter: brightness(1.1); }
+.primary:active:not(:disabled) { filter: brightness(.9); }
 .primary:disabled { opacity: .38; cursor: not-allowed; }
 
 button.ghost {
@@ -204,7 +214,7 @@ button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
 .model .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model .tag { font-size: 10px; color: var(--faint); flex: none; font-family: var(--mono); letter-spacing: .02em; }
 .model .i { width: 16px; height: 16px; }
-.model:not(.picked) .i { opacity: 0; transition: opacity .12s; }
+.model:not(.picked) .i { opacity: .65; transition: opacity .12s; }
 .model:not(.picked):hover .i, .model:not(.picked):focus-visible .i { opacity: 1; }
 @media (hover: none) { .model:not(.picked) .i { opacity: .6; } }
 .model.picked { color: var(--text); font-weight: 500; background: var(--accent-soft); border-color: var(--accent-line); }
@@ -248,14 +258,14 @@ button.ghost .i-external { width: 13px; height: 13px; margin-left: -2px; }
 .field label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; }
 .explain { margin: 0; color: var(--muted); font-size: 12.5px; }
-.advanced summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 4px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+.advanced summary { cursor: pointer; color: var(--accent); font-size: 12.5px; font-weight: 600; padding: 4px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
 .advanced summary::-webkit-details-marker { display: none; }
 .advanced summary .i { width: 16px; height: 16px; transition: transform .15s; }
 .advanced[open] summary .i { transform: rotate(180deg); }
 .advanced[open] { display: grid; gap: 24px; }
 .field .explain { font-size: 12px; color: var(--faint); margin-top: -2px; }
 input[aria-invalid="true"] { border-image-source: url(assets/field-well-error.svg) !important; }
-.actions { display: flex; align-items: center; gap: 18px; margin-top: 20px; flex-wrap: wrap; }
+.actions { border-top: 1px solid var(--line); padding-top: 18px; display: flex; align-items: center; gap: 18px; margin-top: 20px; flex-wrap: wrap; }
 
 /* ---------- runs ---------- */
 .runs-body { display: grid; grid-template-columns: minmax(200px, 270px) 1fr; gap: 22px; }

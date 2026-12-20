@@ -121,6 +121,7 @@ function renderLibrary() {
   }
   const pickedPaths = new Set(S.picked.map((p) => p.path));
   const list = $("#libList");
+  const focused = [...list.querySelectorAll("button")].indexOf(document.activeElement);
   list.replaceChildren();
   for (const [pack, items] of groups) {
     // A single folder (the hosted site's "Your uploads") starts open, so new uploads are visible.
@@ -148,7 +149,7 @@ function renderLibrary() {
         const on = pickedPaths.has(r.path);
         const full = !on && S.picked.length >= MAX_MODELS;
         box.append(el("button", {
-          type: "button", class: "model" + (on ? " picked" : "") + (full ? " full" : ""), title: `${HOSTED ? r.upload_name : r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
+          type: "button", "aria-pressed": String(on), class: "model" + (on ? " picked" : "") + (full ? " full" : ""), title: `${HOSTED ? r.upload_name : r.path}\n${r.modeled_by || ""} · ${r.gear_type || ""}`,
           onclick: () => togglePick(r),
         }, el("span", { class: "nm" }, (() => { const b = split(r.file)[1]; return stem.length >= 4 && b.length > stem.length ? b.slice(stem.length) : b; })()),
            el("span", { class: "tag" }, [split(r.file)[0], r.gear_type === "amp_cab" ? "+cab" : ""].filter(Boolean).join(" ")), icon(on ? "check" : "add")));
@@ -162,6 +163,7 @@ function renderLibrary() {
       HOSTED ? "No models yet. Upload .nam captures you own above." :
       `No models yet. Put your .nam files in ${S.libraryFolder || "~/NAM"} (one folder per pack), then reload.`));
   } else if (!rows.length) list.append(el("div", { class: "empty" }, "No models match."));
+  if (focused >= 0) list.querySelectorAll("button")[focused]?.focus({ preventScroll: true });
   $("#libCount").textContent = `${rows.length} of ${S.library.length}`;
 }
 
@@ -203,7 +205,8 @@ function renderBlend() {
   const list = $("#blendList");
   list.replaceChildren();
   $("#blendEmpty").hidden = S.picked.length > 0;
-  $("#pickHint").textContent = S.picked.length ? `${S.picked.length} of ${MAX_MODELS} models` : "";
+  $("#equalize").hidden = S.picked.length < 2;
+  $("#pickHint").textContent = `${S.picked.length} of ${MAX_MODELS} models`;
   $("#trainBarText").textContent = `${S.picked.length} picked`;
   $("#trainBar").classList.toggle("has-picks", S.picked.length > 0);
   const total = S.picked.reduce((a, p) => a + p.weight, 0) || 1;
@@ -1025,6 +1028,17 @@ addEventListener("resize", () => {
 });
 
 async function boot() {
+  $("#browse").onclick = () => {
+    $(".library").scrollIntoView({ block: "start" });
+    $("#search").focus({ preventScroll: true });
+  };
+  $("#equalize").onclick = () => {
+    for (const model of S.picked) {
+      if (bandsActive()) model.bands = BANDS.map(() => 50);
+      else model.weight = 50;
+    }
+    renderBlend();
+  };
   $("#search").addEventListener("input", renderLibrary);
   $("#gearFilter").addEventListener("change", renderLibrary);
   $("#runName").addEventListener("input", () => { S.nameTouched = true; validate(); });
@@ -1050,7 +1064,7 @@ async function boot() {
   }
   $("#student").addEventListener("change", showStudentHint);
   showStudentHint();
-  $("#search").placeholder = "Search…"; // the count is in the header
+  $("#search").placeholder = "Search captures…"; // the count is in the header
   renderLibrary();
   await refreshRuns();
   // A background tab checks only the run list, every 15 s: enough to put a finished run in the
